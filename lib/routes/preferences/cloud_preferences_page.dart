@@ -5,8 +5,10 @@ import "package:flow/l10n/flow_localizations.dart";
 import "package:flow/services/cloud/ai_settings.dart";
 import "package:flow/services/cloud/cloud_service.dart";
 import "package:flow/services/cloud/cloud_sync_service.dart";
+import "package:flow/services/cloud/receipt_scanner.dart";
 import "package:flow/theme/helpers.dart";
 import "package:flow/widgets/cloud/ai_settings_card.dart";
+import "package:flow/widgets/cloud/scan_receipt_dialog.dart";
 import "package:flow/widgets/general/frame.dart";
 import "package:flow/widgets/general/info_text.dart";
 import "package:flow/widgets/general/list_header.dart";
@@ -398,6 +400,18 @@ class _CloudPreferencesPageState extends State<CloudPreferencesPage> {
                 await _refreshApplePay();
               }),
       ),
+    ListTile(
+      leading: const Icon(Symbols.document_scanner_rounded),
+      title: Text("preferences.cloud.receipt.scan".t(context)),
+      subtitle: Text("preferences.cloud.receipt.scanDescription".t(context)),
+      onTap: () => unawaited(
+        scanReceipt(
+          context,
+          scanner: ReceiptScanner(CloudService().client),
+          strings: (key) => "preferences.cloud.receipt.$key".t(context),
+        ),
+      ),
+    ),
     ListTile(
       leading: const Icon(Symbols.key_rounded),
       title: Text("preferences.cloud.createToken".t(context)),

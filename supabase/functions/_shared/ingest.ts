@@ -1,12 +1,9 @@
 // Shared ingestion pipeline: turns a detected payment (Apple Pay, e-mail,
 // generic API call) into a Flow transaction stored in `sync_entities`, so it
 // shows up on every synced device and on the web app.
-import {
-  createClient,
-  type SupabaseClient,
-} from "npm:@supabase/supabase-js@2";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 
-export type IngestSource = "apple_pay" | "email" | "api";
+export type IngestSource = "apple_pay" | "email" | "api" | "receipt";
 
 export interface PaymentInput {
   source: IngestSource;
@@ -90,16 +87,26 @@ async function sha256Hex(value: string): Promise<string> {
     .join("");
 }
 
-/** Resolves the user from a personal ingest token (`flw_...`). */
+/**
+ * Resolves the user from a personal ingest token (`flw_...`) or, when
+ * [allowSession] is set, from a signed-in session's JWT (app and web).
+ */
 export async function authenticate(
   db: SupabaseClient,
   req: Request,
+  { allowSession = false } = {},
 ): Promise<string | null> {
   const header = req.headers.get("x-flow-token") ??
     req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ??
     "";
   const token = header.trim();
-  if (!token.startsWith("flw_")) return null;
+  if (!token) return null;
+
+  if (!token.startsWith("flw_")) {
+    if (!allowSession) return null;
+    const { data, error } = await db.auth.getUser(token);
+    return error ? null : data.user?.id ?? null;
+  }
 
   const { data, error } = await db
     .from("ingest_tokens")
@@ -116,6 +123,27 @@ export async function authenticate(
     .eq("id", data.id);
 
   return data.user_id as string;
+}
+
+/** The user's OpenCode Go key and models, or null if they saved no key. */
+export async function loadLlmConfig(
+  db: SupabaseClient,
+  userId: string,
+): Promise<
+  { apiKey: string; model?: string; fallbackModel?: string } | null
+> {
+  const [{ data: credentials }, { data: settings }] = await Promise.all([
+    db.from("llm_credentials").select("api_key").eq("user_id", userId)
+      .maybeSingle(),
+    db.from("ingest_settings").select("llm_model, llm_fallback_model")
+      .eq("user_id", userId).maybeSingle(),
+  ]);
+  if (!credentials?.api_key) return null;
+  return {
+    apiKey: credentials.api_key,
+    model: settings?.llm_model ?? undefined,
+    fallbackModel: settings?.llm_fallback_model ?? undefined,
+  };
 }
 
 const normalize = (value: string) =>
@@ -171,7 +199,9 @@ function resolveAccount(
 
   if (input.card) {
     const card = normalize(input.card);
-    for (const [pattern, accountKey] of Object.entries(settings.card_accounts)) {
+    for (
+      const [pattern, accountKey] of Object.entries(settings.card_accounts)
+    ) {
       const p = normalize(pattern);
       if (p && (card.includes(p) || p.includes(card))) {
         const mapped = findByNameOrUuid(accounts, accountKey);
@@ -222,6 +252,7 @@ const SOURCE_LABEL: Record<IngestSource, string> = {
   apple_pay: "Apple Pay",
   email: "Gmail",
   api: "API",
+  receipt: "Receipt photo",
 };
 
 /**
@@ -245,8 +276,14 @@ async function findDuplicate(
     .eq("user_id", userId)
     .eq("entity_type", "transaction")
     .eq("deleted", false)
-    .gte("data->>transactionDate", new Date(date.getTime() - windowMs).toISOString())
-    .lte("data->>transactionDate", new Date(date.getTime() + windowMs).toISOString());
+    .gte(
+      "data->>transactionDate",
+      new Date(date.getTime() - windowMs).toISOString(),
+    )
+    .lte(
+      "data->>transactionDate",
+      new Date(date.getTime() + windowMs).toISOString(),
+    );
   if (error) throw error;
 
   const candidates = ((data ?? []) as EntityRow[]).filter(({ data: tx }) => {
@@ -260,7 +297,9 @@ async function findDuplicate(
   });
 
   const distance = (row: EntityRow) =>
-    Math.abs(new Date(String(row.data.transactionDate)).getTime() - date.getTime());
+    Math.abs(
+      new Date(String(row.data.transactionDate)).getTime() - date.getTime(),
+    );
   return candidates.sort((a, b) => distance(a) - distance(b))[0];
 }
 
@@ -384,7 +423,9 @@ export async function ingestPayment(
       const result: IngestResult = {
         status: "duplicate",
         transactionUuid: duplicate.uuid,
-        summary: `${label}: matched existing "${tx.title ?? ""}" (${signedAmount})`,
+        summary: `${label}: matched existing "${
+          tx.title ?? ""
+        }" (${signedAmount})`,
       };
       await recordEvent(db, userId, input, result);
       return result;
@@ -395,7 +436,8 @@ export async function ingestPayment(
     if (input.notes) notes.push(input.notes);
     notes.push(`_Imported automatically from ${label}_`);
     if (input.card) notes.push(`Card: ${input.card}`);
-    const foreignCurrency = input.currency && input.currency !== accountCurrency;
+    const foreignCurrency = input.currency &&
+      input.currency !== accountCurrency;
     if (foreignCurrency) {
       notes.push(
         `⚠️ Original amount: ${input.amount} ${input.currency} — review the converted amount.`,
@@ -436,7 +478,8 @@ export async function ingestPayment(
     const result: IngestResult = {
       status: "imported",
       transactionUuid: uuid,
-      summary: `${label}: ${transaction.title} ${signedAmount} ${accountCurrency} → ${account.data.name}`,
+      summary:
+        `${label}: ${transaction.title} ${signedAmount} ${accountCurrency} → ${account.data.name}`,
     };
     await recordEvent(db, userId, input, result);
     return result;

@@ -175,5 +175,43 @@ class S {
       "Couldn't load the OpenCode Go model list.",
     ),
     "ai.retry": ("Reintentar", "Retry"),
+    "receipt.scan": ("Escanear ticket", "Scan receipt"),
+    "receipt.scanDescription": (
+      "Haz una foto de un ticket y la IA lo añade como gasto",
+      "Take a photo of a receipt and AI adds it as an expense",
+    ),
+    "receipt.title": ("Leer ticket con IA", "Read receipt with AI"),
+    "receipt.takePhoto": ("Hacer foto", "Take photo"),
+    "receipt.pickPhoto": ("Elegir de la galería", "Choose from gallery"),
+    "receipt.note": ("Nota (opcional)", "Note (optional)"),
+    "receipt.notePlaceholder": (
+      "p. ej. cena con amigos",
+      "e.g. dinner with friends",
+    ),
+    "receipt.read": ("Leer ticket", "Read receipt"),
+    "receipt.reading": (
+      "Leyendo el ticket… puede tardar unos segundos.",
+      "Reading the receipt… this can take a few seconds.",
+    ),
+    "receipt.retry": ("Reintentar", "Retry"),
+    "receipt.cancel": ("Cancelar", "Cancel"),
+    "receipt.done": ("Hecho", "Done"),
+    "receipt.imported": (
+      "Añadido como transacción en Flow.",
+      "Added to Flow as a transaction.",
+    ),
+    "receipt.duplicate": (
+      "Ya estaba registrado (p. ej. por Apple Pay o Gmail); se ha vinculado con ese movimiento.",
+      "It was already recorded (e.g. from Apple Pay or Gmail) and has been linked to it.",
+    ),
+    "receipt.ignored": (
+      "No parece un ticket legible. Prueba con otra foto, más cerca y con buena luz.",
+      "This doesn't look like a readable receipt. Try another photo, closer and with good light.",
+    ),
+    "receipt.noKey": (
+      "Primero guarda tu API key de OpenCode Go en el apartado de Inteligencia artificial.",
+      "First save your OpenCode Go API key in the Artificial intelligence section.",
+    ),
+    "receipt.error": ("No se pudo leer", "Couldn't read it"),
   };
 }

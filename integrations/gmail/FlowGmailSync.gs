@@ -58,6 +58,27 @@ function setup() {
   syncPayments();
 }
 
+// Image attachments (photos of receipts, screenshots) are sent too, so the AI
+// configured in Flow can read them when the e-mail text isn't enough.
+const MAX_IMAGES = 3;
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+// Smaller inline images are usually logos and icons
+const MIN_IMAGE_BYTES = 15 * 1024;
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+
+function imagePayload_(message) {
+  return message
+    .getAttachments({ includeInlineImages: true })
+    .filter(function (a) {
+      return IMAGE_TYPES.indexOf(a.getContentType()) !== -1 && a.getSize() <= MAX_IMAGE_BYTES &&
+        a.getSize() >= MIN_IMAGE_BYTES;
+    })
+    .slice(0, MAX_IMAGES)
+    .map(function (a) {
+      return { mimeType: a.getContentType(), data: Utilities.base64Encode(a.getBytes()) };
+    });
+}
+
 function messagePayload_(message) {
   return {
     messageId: message.getId(),
@@ -67,6 +88,7 @@ function messagePayload_(message) {
     text: message.getPlainBody().slice(0, 20000),
     // Some banks only send HTML; the server converts it to text
     html: message.getPlainBody() ? undefined : message.getBody().slice(0, 60000),
+    images: imagePayload_(message),
   };
 }
 
@@ -113,6 +135,7 @@ function testLastPayments() {
       from: payload.from,
       date: payload.date,
       text: (payload.text || "").slice(0, 400),
+      images: payload.images.map(function (i) { return i.mimeType; }),
     }, null, 2));
   });
 }

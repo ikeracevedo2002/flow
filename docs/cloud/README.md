@@ -46,7 +46,7 @@ La web no puede usar ObjectBox (no funciona en navegadores), así que lee y escr
    ```
 
    ```bash
-   supabase functions deploy ingest ingest-email
+   supabase functions deploy ingest ingest-email ingest-receipt
    ```
 
    O usa el workflow **Deploy Flow Cloud** (`.github/workflows/deploy-cloud.yaml`) con los secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` y `SUPABASE_PROJECT_REF`.
@@ -54,6 +54,14 @@ La web no puede usar ObjectBox (no funciona en navegadores), así que lee y escr
 4. (Opcional) Para que una IA interprete e-mails bancarios con formatos raros cuando las reglas no bastan, **cada usuario pone su propia API key de [OpenCode Go](https://opencode.ai/docs/go/)** en *Ajustes › Flow Cloud › Inteligencia artificial* (app) o en *Pagos automáticos* (web). Ahí mismo elige el modelo principal y el de respaldo de una lista con todos los modelos de OpenCode Go **que analizan imágenes**. Por defecto: **DeepSeek V4.1 Flash 1214** (`deepseek-v4.1-flash`) y, si falla, **Muse Ember 1.1** (`muse-ember-1.1`), con razonamiento `high` cuando el modelo lo admite.
 
    La key se guarda en la tabla `llm_credentials`, que los usuarios no pueden leer (solo las Edge Functions); en la app solo se ven sus 4 últimos caracteres. La respuesta se pide en JSON con un esquema fijo (importe, moneda, comercio, tarjeta, tipo) y se valida antes de usarla. Ojo: Muse Ember 1.1 no es de retención cero (OpenCode indica 30 días), y algunos modelos (p. ej. DeepSeek) pueden requerir activar *Global* en *Settings › Privacy* del workspace de OpenCode. Sin key se usan solo las reglas heurísticas (español e inglés).
+
+5. **Tickets en foto.** Con la API key guardada, puedes leer tickets con la IA:
+   - **App:** *Ajustes › Flow Cloud › Escanear ticket*.
+   - **Web:** el botón pequeño con el icono de escáner, encima de *Nueva transacción*.
+
+   Haces una foto (o eliges una de la galería), añades una nota opcional y la función `ingest-receipt` la lee con tus modelos: total, moneda, comercio, fecha/hora, últimos dígitos de la tarjeta y líneas del ticket (que van a la descripción). Se crea una transacción, o se vincula con la que ya llegó por Apple Pay o Gmail si coincide el importe. Subir la misma foto dos veces no duplica nada. Las fotos se reducen a 2000 px antes de enviarse (máx. 5 MB; JPEG, PNG, WebP o GIF) y no se guardan: solo se mandan al modelo.
+
+   El script de Gmail también envía las imágenes adjuntas de los e-mails (hasta 3, entre 15 KB y 4 MB, para saltarse logos), y la IA las mira cuando el texto no basta. Si actualizas desde una versión anterior, vuelve a copiar `FlowGmailSync.gs`.
 
 Necesitarás la **Project URL** y la **publishable (anon) key** (*Project Settings › API*). La anon key es pública por diseño; los datos los protege RLS.
 

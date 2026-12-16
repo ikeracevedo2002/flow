@@ -1,11 +1,13 @@
 import "dart:async";
 
+import "package:flow/services/cloud/receipt_scanner.dart";
 import "package:flow/web/cloud_store.dart";
 import "package:flow/web/pages/automation_page.dart";
 import "package:flow/web/pages/overview_page.dart";
 import "package:flow/web/pages/transaction_dialog.dart";
 import "package:flow/web/pages/transactions_page.dart";
 import "package:flow/web/web_strings.dart";
+import "package:flow/widgets/cloud/scan_receipt_dialog.dart";
 import "package:flutter/material.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
 
@@ -70,10 +72,28 @@ class _HomeShellState extends State<HomeShell> {
 
     final Widget? fab = _index == 2
         ? null
-        : FloatingActionButton.extended(
-            onPressed: () => showTransactionDialog(context, _store),
-            icon: const Icon(Icons.add_rounded),
-            label: Text(S.get("newTransaction")),
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            spacing: 12.0,
+            children: [
+              FloatingActionButton.small(
+                heroTag: "scanReceipt",
+                tooltip: S.get("receipt.scan"),
+                onPressed: () => scanReceipt(
+                  context,
+                  scanner: ReceiptScanner(widget.client),
+                  strings: (key) => S.get("receipt.$key"),
+                ),
+                child: const Icon(Icons.document_scanner_rounded),
+              ),
+              FloatingActionButton.extended(
+                heroTag: "newTransaction",
+                onPressed: () => showTransactionDialog(context, _store),
+                icon: const Icon(Icons.add_rounded),
+                label: Text(S.get("newTransaction")),
+              ),
+            ],
           );
 
     final List<Widget> actions = [

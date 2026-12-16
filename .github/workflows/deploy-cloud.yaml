@@ -40,4 +40,4 @@ jobs:
           version: latest
       - run: supabase link --project-ref "$PROJECT_REF"
       - run: supabase db push
-      - run: supabase functions deploy ingest ingest-email --project-ref "$PROJECT_REF"
+      - run: supabase functions deploy ingest ingest-email ingest-receipt --project-ref "$PROJECT_REF"

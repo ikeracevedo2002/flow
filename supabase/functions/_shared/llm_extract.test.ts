@@ -5,9 +5,13 @@ import { afterEach, test } from "node:test";
 
 import {
   clearCatalogCache,
+  extractReceiptWithLlm,
   extractWithLlm,
   MODELS_URL,
   parseLlmAnswer,
+  parseReceiptAnswer,
+  readImages,
+  receiptDate,
   toModelInfo,
 } from "./llm_extract.ts";
 
@@ -189,4 +193,123 @@ test("not a payment gives a null payment", async () => {
   );
   const out = await extractWithLlm(email, config);
   assert.equal(out?.payment, null);
+});
+
+const receiptAnswer = JSON.stringify({
+  is_receipt: true,
+  total: 23.4,
+  currency: "eur",
+  merchant: "Bar Pepe",
+  date: "2026-12-15",
+  time: "9:05",
+  card_last4: "",
+  type: "expense",
+  items: [{ name: "Menú", amount: 23.4 }, { name: 5, amount: "x" }],
+});
+
+const photo = { mimeType: "image/jpeg", data: "aGVsbG8=" };
+
+test("readImages validates type, encoding and size", () => {
+  assert.deepEqual(readImages([{ data: "data:image/jpg;base64,aGVs bG8=" }]), [
+    { mimeType: "image/jpeg", data: "aGVsbG8=" },
+  ]);
+  assert.deepEqual(readImages(undefined), []);
+  assert.throws(
+    () => readImages([{ mimeType: "image/heic", data: "aGVsbG8=" }]),
+    /unsupported type/,
+  );
+  assert.throws(
+    () => readImages([{ mimeType: "image/png", data: "not base64!" }]),
+    /base64/,
+  );
+  assert.throws(
+    () => readImages([{ mimeType: "image/png", data: "A".repeat(8_000_000) }]),
+    /5 MB/,
+  );
+  assert.equal(readImages([photo, photo, photo, photo]).length, 3);
+});
+
+test("parseReceiptAnswer normalizes and drops bad items", () => {
+  const receipt = parseReceiptAnswer(receiptAnswer);
+  assert.equal(receipt?.currency, "EUR");
+  assert.equal(receipt?.time, "09:05");
+  assert.deepEqual(receipt?.items, [{ name: "Menú", amount: 23.4 }]);
+  assert.equal(
+    parseReceiptAnswer('{"is_receipt":true,"total":1}'),
+    null,
+  );
+  assert.equal(
+    parseReceiptAnswer(receiptAnswer.replace('"2026-12-15"', '"15/12/2026"'))
+      ?.date,
+    "",
+  );
+});
+
+test("receiptDate applies the device offset and rejects odd dates", () => {
+  const now = new Date("2026-12-16T10:00:00Z");
+  // 09:05 in Madrid (UTC+1) is 08:05 UTC
+  assert.equal(
+    receiptDate({ date: "2026-12-15", time: "09:05" }, 60, now),
+    "2026-12-15T08:05:00.000Z",
+  );
+  assert.equal(
+    receiptDate({ date: "2026-12-15", time: "" }, 0, now),
+    "2026-12-15T12:00:00.000Z",
+  );
+  assert.equal(receiptDate({ date: "", time: "" }, 0, now), now.toISOString());
+  assert.equal(
+    receiptDate({ date: "2019-01-01", time: "" }, 0, now),
+    now.toISOString(),
+  );
+});
+
+test("sends the photo to chat models as an image_url part", async () => {
+  const calls = mockFetch(() => reply(receiptAnswer));
+  const out = await extractReceiptWithLlm(photo, config, "cena");
+
+  assert.equal(out?.model, "deepseek-v4.1-flash");
+  assert.equal(out?.receipt.total, 23.4);
+  const messages = calls[0].body.messages as {
+    content: { type: string; image_url?: { url: string } }[];
+  }[];
+  assert.deepEqual(messages[1].content[1], {
+    type: "image_url",
+    image_url: { url: "data:image/jpeg;base64,aGVsbG8=" },
+  });
+  assert.equal(
+    (calls[0].body.response_format as { json_schema: { name: string } })
+      .json_schema.name,
+    "receipt",
+  );
+});
+
+test("sends the photo to Responses models as an input_image", async () => {
+  const calls = mockFetch((_url, body) =>
+    body.model === "deepseek-v4.1-flash"
+      ? reply("", 503)
+      : responsesReply(receiptAnswer)
+  );
+  const out = await extractReceiptWithLlm(photo, config);
+
+  assert.equal(out?.model, "muse-ember-1.1");
+  const input = calls[1].body.input as {
+    content: { type: string; image_url?: string }[];
+  }[];
+  assert.deepEqual(input[0].content[1], {
+    type: "input_image",
+    image_url: "data:image/jpeg;base64,aGVsbG8=",
+  });
+});
+
+test("e-mails without images keep a plain text message", async () => {
+  const calls = mockFetch(() => reply(goodAnswer));
+  await extractWithLlm(email, config);
+  const messages = calls[0].body.messages as { content: unknown }[];
+  assert.equal(typeof messages[1].content, "string");
+
+  const withImage = mockFetch(() => reply(goodAnswer));
+  await extractWithLlm(email, config, [photo]);
+  const parts = (withImage[0].body.messages as { content: unknown[] }[])[1]
+    .content;
+  assert.equal(parts.length, 2);
 });
