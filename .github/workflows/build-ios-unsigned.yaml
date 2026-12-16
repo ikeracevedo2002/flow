@@ -1,0 +1,64 @@
+# Builds an UNSIGNED iOS app (.ipa) on a GitHub-hosted Mac. Flutter can only
+# compile for iOS on macOS, and this needs no Apple Developer account.
+#
+# The .ipa is attached to the run as an artifact ("Flow-unsigned-ipa"). To
+# install it on your iPhone, sign it with your (free) Apple ID using xtool,
+# Sideloadly or AltStore; free-account installs expire after 7 days.
+#
+# Forks: GitHub disables Actions on forks until you enable them once in the
+# repository's "Actions" tab.
+name: Build iOS (unsigned)
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main", "develop", "feature/**"]
+    paths:
+      - "lib/**"
+      - "ios/**"
+      - "assets/**"
+      - "pubspec.*"
+      - ".github/workflows/build-ios-unsigned.yaml"
+
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    # Xcode 26 is needed: the widget extension targets iOS 26
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.44.x"
+          cache: true
+
+      - name: Show toolchain
+        run: |
+          flutter --version
+          xcodebuild -version
+
+      - run: flutter pub get
+
+      - name: Build (no code signing)
+        run: >
+          flutter build ios --release --no-codesign
+          --dart-define=FLOW_CLOUD_URL=${{ vars.FLOW_CLOUD_URL }}
+          --dart-define=FLOW_CLOUD_ANON_KEY=${{ vars.FLOW_CLOUD_ANON_KEY }}
+
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry Flow-unsigned.ipa Payload
+          ls -lh Flow-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Flow-unsigned-ipa
+          path: Flow-unsigned.ipa
+          retention-days: 14
