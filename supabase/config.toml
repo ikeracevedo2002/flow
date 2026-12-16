@@ -1,0 +1,15 @@
+# Minimal Supabase CLI config for Flow Cloud.
+# `supabase link --project-ref <ref>` then `supabase db push` and
+# `supabase functions deploy` (see docs/cloud/README.md).
+project_id = "flow-cloud"
+
+[auth]
+site_url = "http://localhost:3000"
+additional_redirect_urls = ["mn.flow.flow://login-callback", "http://localhost:3000"]
+
+# Ingestion endpoints authenticate with personal `flw_` tokens, not JWTs
+[functions.ingest]
+verify_jwt = false
+
+[functions.ingest-email]
+verify_jwt = false

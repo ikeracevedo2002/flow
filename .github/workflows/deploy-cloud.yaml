@@ -1,0 +1,47 @@
+# Applies the database migrations and deploys the Edge Functions of Flow Cloud
+# to your Supabase project.
+#
+# Secrets (Settings › Secrets and variables › Actions):
+#   SUPABASE_ACCESS_TOKEN  https://supabase.com/dashboard/account/tokens
+#   SUPABASE_DB_PASSWORD   database password of the project
+#   SUPABASE_PROJECT_REF   e.g. abcdefghijklmnopqrst
+# Optional, enables Claude as fallback parser for unusual bank e-mails:
+#   ANTHROPIC_API_KEY
+name: Deploy Flow Cloud
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main", "develop"]
+    paths:
+      - "supabase/**"
+      - ".github/workflows/deploy-cloud.yaml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node --test supabase/functions/_shared/email_parser.test.ts
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      - run: supabase link --project-ref "$PROJECT_REF"
+      - run: supabase db push
+      - run: supabase functions deploy ingest ingest-email --project-ref "$PROJECT_REF"
+      - name: Set Claude key (optional)
+        if: ${{ env.ANTHROPIC_API_KEY != '' }}
+        run: supabase secrets set ANTHROPIC_API_KEY="$ANTHROPIC_API_KEY" --project-ref "$PROJECT_REF"

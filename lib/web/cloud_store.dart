@@ -1,0 +1,322 @@
+import "dart:async";
+
+import "package:flutter/foundation.dart";
+import "package:supabase_flutter/supabase_flutter.dart";
+import "package:uuid/uuid.dart";
+
+/// One synced Flow entity, holding the exact JSON the mobile app produces.
+class CloudRow {
+  final String type;
+  final String uuid;
+  Map<String, dynamic> data;
+  int rev;
+  bool deleted;
+
+  CloudRow({
+    required this.type,
+    required this.uuid,
+    required this.data,
+    required this.rev,
+    required this.deleted,
+  });
+
+  String get key => "$type/$uuid";
+
+  String? str(String field) => data[field] as String?;
+  double num_(String field) => (data[field] as num?)?.toDouble() ?? 0.0;
+  bool flag(String field) => data[field] == true;
+}
+
+/// Lightweight view helpers over [CloudRow]s for transactions.
+extension TransactionRow on CloudRow {
+  double get amount => num_("amount");
+  String get currency => str("currency") ?? "";
+  String get title => str("title") ?? "";
+  String? get accountUuid => str("accountUuid");
+  String? get categoryUuid => str("categoryUuid");
+  bool get isPending => flag("isPending");
+  bool get isTransactionDeleted => flag("isDeleted");
+  bool get isTransfer =>
+      (str("extra") ?? "").contains("@flow/default-transfer");
+  List<String> get extraTags =>
+      ((data["extraTags"] as List?) ?? const []).cast<String>();
+  bool get isAutoImported => extraTags.contains("flow:ingest");
+  bool get fromApplePay => extraTags.contains("ingest:source:apple_pay");
+  bool get fromEmail => extraTags.contains("ingest:source:email");
+  DateTime get transactionDate =>
+      DateTime.tryParse(str("transactionDate") ?? "")?.toLocal() ??
+      DateTime.fromMillisecondsSinceEpoch(0);
+}
+
+class IngestSettings {
+  String? defaultAccountUuid;
+  bool markPending;
+  int dedupeWindowHours;
+  List<Map<String, String>> merchantRules;
+  Map<String, String> cardAccounts;
+
+  IngestSettings({
+    this.defaultAccountUuid,
+    this.markPending = true,
+    this.dedupeWindowHours = 48,
+    List<Map<String, String>>? merchantRules,
+    Map<String, String>? cardAccounts,
+  }) : merchantRules = merchantRules ?? [],
+       cardAccounts = cardAccounts ?? {};
+
+  factory IngestSettings.fromJson(Map<String, dynamic> json) => IngestSettings(
+    defaultAccountUuid: json["default_account_uuid"] as String?,
+    markPending: json["mark_pending"] as bool? ?? true,
+    dedupeWindowHours: (json["dedupe_window_hours"] as num?)?.toInt() ?? 48,
+    merchantRules: ((json["merchant_rules"] as List?) ?? const [])
+        .map((rule) => Map<String, String>.from(rule as Map))
+        .toList(),
+    cardAccounts: Map<String, String>.from(
+      (json["card_accounts"] as Map?) ?? const {},
+    ),
+  );
+
+  Map<String, dynamic> toJson() => {
+    "default_account_uuid": defaultAccountUuid,
+    "mark_pending": markPending,
+    "dedupe_window_hours": dedupeWindowHours,
+    "merchant_rules": merchantRules,
+    "card_accounts": cardAccounts,
+    "updated_at": DateTime.now().toUtc().toIso8601String(),
+  };
+}
+
+class ConflictException implements Exception {
+  const ConflictException();
+}
+
+/// In-memory replica of the user's Flow Cloud for the web app, kept fresh with
+/// Supabase Realtime. Writes go through the same `push_changes` RPC the mobile
+/// app uses, so both stay consistent.
+class CloudStore extends ChangeNotifier {
+  CloudStore(this.client);
+
+  final SupabaseClient client;
+  final Map<String, CloudRow> _rows = {};
+  int _cursor = 0;
+  bool loading = true;
+  RealtimeChannel? _channel;
+  Timer? _refreshDebounce;
+
+  Iterable<CloudRow> _ofType(String type) =>
+      _rows.values.where((row) => row.type == type && !row.deleted);
+
+  List<CloudRow> get accounts =>
+      _ofType("account").toList()..sort(
+        (a, b) => a.num_("sortOrder").compareTo(b.num_("sortOrder")),
+      );
+
+  List<CloudRow> get activeAccounts =>
+      accounts.where((account) => !account.flag("archived")).toList();
+
+  List<CloudRow> get categories =>
+      _ofType("category").toList()
+        ..sort((a, b) => (a.str("name") ?? "").compareTo(b.str("name") ?? ""));
+
+  /// Non-deleted transactions, newest first
+  List<CloudRow> get transactions =>
+      _ofType("transaction")
+          .where((tx) => !tx.isTransactionDeleted)
+          .toList()
+        ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
+
+  CloudRow? row(String type, String? uuid) =>
+      uuid == null ? null : _rows["$type/$uuid"];
+
+  double balanceOf(String accountUuid) => _ofType("transaction")
+      .where(
+        (tx) =>
+            tx.accountUuid == accountUuid &&
+            !tx.isTransactionDeleted &&
+            !tx.isPending,
+      )
+      .fold(0.0, (sum, tx) => sum + tx.amount);
+
+  Future<void> start() async {
+    await refresh();
+    loading = false;
+    notifyListeners();
+
+    _channel = client
+        .channel("flow-web-sync")
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: "public",
+          table: "sync_entities",
+          callback: (_) {
+            _refreshDebounce?.cancel();
+            _refreshDebounce = Timer(
+              const Duration(milliseconds: 400),
+              () => unawaited(refresh()),
+            );
+          },
+        )
+        .subscribe();
+  }
+
+  @override
+  void dispose() {
+    _refreshDebounce?.cancel();
+    if (_channel != null) unawaited(client.removeChannel(_channel!));
+    super.dispose();
+  }
+
+  /// Incremental pull of everything that changed since the last one.
+  Future<void> refresh() async {
+    bool changed = false;
+    while (true) {
+      final List<Map<String, dynamic>> page = await client
+          .from("sync_entities")
+          .select("entity_type, uuid, data, deleted, rev")
+          .gt("rev", _cursor)
+          .order("rev", ascending: true)
+          .limit(1000);
+
+      for (final raw in page) {
+        final CloudRow row = CloudRow(
+          type: raw["entity_type"] as String,
+          uuid: raw["uuid"] as String,
+          data: Map<String, dynamic>.from((raw["data"] as Map?) ?? const {}),
+          rev: (raw["rev"] as num).toInt(),
+          deleted: raw["deleted"] == true,
+        );
+        _rows[row.key] = row;
+        if (row.rev > _cursor) _cursor = row.rev;
+        changed = true;
+      }
+      if (page.length < 1000) break;
+    }
+    if (changed) notifyListeners();
+  }
+
+  Future<void> save(String type, String uuid, Map<String, dynamic> data) async {
+    final CloudRow? existing = _rows["$type/$uuid"];
+    final dynamic result = await client.rpc(
+      "push_changes",
+      params: {
+        "changes": [
+          {
+            "entity_type": type,
+            "uuid": uuid,
+            "data": data,
+            "deleted": false,
+            "base_rev": existing?.rev,
+          },
+        ],
+        "writer": "web",
+      },
+    );
+
+    final Map<String, dynamic> response = Map<String, dynamic>.from(
+      result as Map,
+    );
+    if ((response["conflicts"] as List).isNotEmpty) {
+      await refresh();
+      throw const ConflictException();
+    }
+    final Map applied = (response["applied"] as List).first as Map;
+    _rows["$type/$uuid"] = CloudRow(
+      type: type,
+      uuid: uuid,
+      data: data,
+      rev: (applied["rev"] as num).toInt(),
+      deleted: false,
+    );
+    notifyListeners();
+  }
+
+  Future<void> saveTransaction({
+    String? uuid,
+    required String title,
+    required double signedAmount,
+    required String accountUuid,
+    String? categoryUuid,
+    required DateTime date,
+    String? description,
+    bool isPending = false,
+  }) async {
+    final CloudRow? existing = row("transaction", uuid);
+    final CloudRow account = row("account", accountUuid)!;
+    final String id = uuid ?? const Uuid().v4();
+
+    // Start from the stored JSON so fields the web doesn't edit (tags,
+    // attachments, location, extensions) are preserved.
+    final Map<String, dynamic> data = {
+      "createdDate": DateTime.now().toUtc().toIso8601String(),
+      "isDeleted": false,
+      "deletedDate": null,
+      "location": null,
+      "subtype": null,
+      "extra": null,
+      "extraTags": <String>[],
+      "tagsUuids": <String>[],
+      "attachmentsUuids": <String>[],
+      ...?existing?.data,
+      "uuid": id,
+      "title": title,
+      "amount": signedAmount,
+      "currency": account.str("currency"),
+      "accountUuid": accountUuid,
+      "categoryUuid": categoryUuid,
+      "transactionDate": date.toUtc().toIso8601String(),
+      "description": description,
+      "isPending": isPending,
+    };
+
+    await save("transaction", id, data);
+  }
+
+  Future<void> deleteTransaction(String uuid) async {
+    final CloudRow tx = row("transaction", uuid)!;
+    // Same soft delete as the app's trash bin
+    await save("transaction", uuid, {
+      ...tx.data,
+      "isDeleted": true,
+      "deletedDate": DateTime.now().toUtc().toIso8601String(),
+    });
+  }
+
+  Future<void> confirmTransaction(String uuid) async {
+    final CloudRow tx = row("transaction", uuid)!;
+    await save("transaction", uuid, {...tx.data, "isPending": false});
+  }
+
+  // ---- Payment ingestion -------------------------------------------------
+
+  Future<IngestSettings> loadIngestSettings() async {
+    final Map<String, dynamic>? json = await client
+        .from("ingest_settings")
+        .select()
+        .maybeSingle();
+    return json == null ? IngestSettings() : IngestSettings.fromJson(json);
+  }
+
+  Future<void> saveIngestSettings(IngestSettings settings) =>
+      client.from("ingest_settings").upsert({
+        "user_id": client.auth.currentUser!.id,
+        ...settings.toJson(),
+      });
+
+  Future<List<Map<String, dynamic>>> ingestTokens() => client
+      .from("ingest_tokens")
+      .select("id, name, token_hint, created_at, last_used_at, revoked")
+      .order("created_at", ascending: false);
+
+  Future<String> createIngestToken(String name) async =>
+      await client.rpc("create_ingest_token", params: {"token_name": name})
+          as String;
+
+  Future<void> revokeIngestToken(String id) =>
+      client.from("ingest_tokens").update({"revoked": true}).eq("id", id);
+
+  Future<List<Map<String, dynamic>>> ingestEvents() => client
+      .from("ingest_events")
+      .select("received_at, source, status, summary, transaction_uuid")
+      .order("received_at", ascending: false)
+      .limit(50);
+}

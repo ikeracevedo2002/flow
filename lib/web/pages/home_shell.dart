@@ -1,0 +1,150 @@
+import "dart:async";
+
+import "package:flow/web/cloud_store.dart";
+import "package:flow/web/pages/automation_page.dart";
+import "package:flow/web/pages/overview_page.dart";
+import "package:flow/web/pages/transaction_dialog.dart";
+import "package:flow/web/pages/transactions_page.dart";
+import "package:flow/web/web_strings.dart";
+import "package:flutter/material.dart";
+import "package:supabase_flutter/supabase_flutter.dart";
+
+class HomeShell extends StatefulWidget {
+  final CloudStore store;
+
+  const HomeShell({super.key, required this.store});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _index = 0;
+  bool _onlyPending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.store.start());
+  }
+
+  @override
+  void dispose() {
+    widget.store.dispose();
+    super.dispose();
+  }
+
+  void _showPending() => setState(() {
+    _index = 1;
+    _onlyPending = true;
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bool wide = MediaQuery.sizeOf(context).width >= 840;
+
+    final List<(IconData, String)> destinations = [
+      (Icons.dashboard_rounded, S.get("overview")),
+      (Icons.receipt_long_rounded, S.get("transactions")),
+      (Icons.bolt_rounded, S.get("automation")),
+    ];
+
+    final Widget body = ListenableBuilder(
+      listenable: widget.store,
+      builder: (context, _) {
+        if (widget.store.loading) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        return switch (_index) {
+          0 => OverviewPage(store: widget.store, onShowPending: _showPending),
+          1 => TransactionsPage(
+            key: ValueKey(_onlyPending),
+            store: widget.store,
+            initiallyOnlyPending: _onlyPending,
+          ),
+          _ => AutomationPage(store: widget.store),
+        };
+      },
+    );
+
+    final Widget? fab = _index == 2
+        ? null
+        : FloatingActionButton.extended(
+            onPressed: () => showTransactionDialog(context, widget.store),
+            icon: const Icon(Icons.add_rounded),
+            label: Text(S.get("newTransaction")),
+          );
+
+    final List<Widget> actions = [
+      IconButton(
+        tooltip: S.get("signOut"),
+        icon: const Icon(Icons.logout_rounded),
+        onPressed: () => Supabase.instance.client.auth.signOut(),
+      ),
+    ];
+
+    if (wide) {
+      return Scaffold(
+        floatingActionButton: fab,
+        body: Row(
+          children: [
+            NavigationRail(
+              selectedIndex: _index,
+              labelType: NavigationRailLabelType.all,
+              leading: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16.0),
+                child: Image.asset("assets/images/flow.png", height: 40.0),
+              ),
+              trailing: Expanded(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 16.0),
+                    child: actions.first,
+                  ),
+                ),
+              ),
+              onDestinationSelected: (index) => setState(() {
+                _index = index;
+                _onlyPending = false;
+              }),
+              destinations: [
+                for (final (icon, label) in destinations)
+                  NavigationRailDestination(
+                    icon: Icon(icon),
+                    label: Text(label),
+                  ),
+              ],
+            ),
+            const VerticalDivider(width: 1.0),
+            Expanded(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1100.0),
+                  child: body,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: Text(destinations[_index].$2), actions: actions),
+      floatingActionButton: fab,
+      body: body,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _index,
+        onDestinationSelected: (index) => setState(() {
+          _index = index;
+          _onlyPending = false;
+        }),
+        destinations: [
+          for (final (icon, label) in destinations)
+            NavigationDestination(icon: Icon(icon), label: label),
+        ],
+      ),
+    );
+  }
+}

@@ -240,6 +240,17 @@ class PreferencesPageState extends State<PreferencesPage> {
               trailing: const LeChevron(),
             ),
             ListTile(
+              title: Text("preferences.cloud".t(context)),
+              subtitle: Text(
+                "preferences.cloud.subtitle".t(context),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              leading: const Icon(Symbols.cloud_sync_rounded),
+              onTap: () => _pushAndRefreshAfter("/preferences/cloud"),
+              trailing: const LeChevron(),
+            ),
+            ListTile(
               title: Text("Eny"),
               subtitle: Text(
                 [

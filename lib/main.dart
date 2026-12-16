@@ -34,6 +34,8 @@ import "package:flow/providers/categories_provider.dart";
 import "package:flow/providers/transaction_tags_provider.dart";
 import "package:flow/routes.dart";
 import "package:flow/services/currency_registry.dart";
+import "package:flow/services/cloud/cloud_service.dart";
+import "package:flow/services/cloud/cloud_sync_service.dart";
 import "package:flow/services/exchange_rates.dart";
 import "package:flow/services/in_app_purchase.dart";
 import "package:flow/services/integrations/siri_pending.dart";
@@ -190,6 +192,10 @@ void main() async {
 
   // Auto backup may export and touch iCloud, keep it off the first frame
   SchedulerBinding.instance.addPostFrameCallback((_) {
+    // Flow Cloud (web + multi-device sync, Apple Pay / Gmail ingestion).
+    // No-op until the user connects it in Preferences › Flow Cloud.
+    unawaited(CloudService().initialize());
+
     try {
       startupLog.fine("Initializing SyncService");
       SyncService();
@@ -315,6 +321,7 @@ class FlowState extends State<Flow> {
         if (!mounted) return;
         _tryUnlockTempLock();
         unawaited(SiriPendingService().resolveSiriTransactions());
+        CloudSyncService().schedule(delay: const Duration(seconds: 1));
         if (LocalAuthService.platformSupported &&
             LocalPreferences().requireLocalAuthOnBlur.get()) {
           _tempLock = true;

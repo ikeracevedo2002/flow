@@ -1,0 +1,449 @@
+// Shared ingestion pipeline: turns a detected payment (Apple Pay, e-mail,
+// generic API call) into a Flow transaction stored in `sync_entities`, so it
+// shows up on every synced device and on the web app.
+import {
+  createClient,
+  type SupabaseClient,
+} from "npm:@supabase/supabase-js@2";
+
+export type IngestSource = "apple_pay" | "email" | "api";
+
+export interface PaymentInput {
+  source: IngestSource;
+  /** Idempotency key: Gmail message id, Shortcut-provided id, ... */
+  externalId?: string;
+  /** Always positive; use [type] for direction */
+  amount: number;
+  type?: "expense" | "income";
+  currency?: string;
+  merchant?: string;
+  /** Card / pass name or last 4 digits */
+  card?: string;
+  /** Account name or uuid */
+  account?: string;
+  /** Category name or uuid */
+  category?: string;
+  notes?: string;
+  /** ISO 8601 */
+  date?: string;
+  parsed?: unknown;
+}
+
+export interface IngestResult {
+  status: "imported" | "duplicate" | "ignored" | "error";
+  transactionUuid?: string;
+  summary: string;
+}
+
+type Json = Record<string, unknown>;
+
+interface EntityRow {
+  uuid: string;
+  data: Json;
+}
+
+interface IngestSettings {
+  default_account_uuid: string | null;
+  mark_pending: boolean;
+  dedupe_window_hours: number;
+  merchant_rules: { match: string; category: string }[];
+  card_accounts: Record<string, string>;
+}
+
+const DEFAULT_SETTINGS: IngestSettings = {
+  default_account_uuid: null,
+  mark_pending: true,
+  dedupe_window_hours: 48,
+  merchant_rules: [],
+  card_accounts: {},
+};
+
+export const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-flow-token, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+export function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+export function adminClient(): SupabaseClient {
+  return createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    { auth: { persistSession: false } },
+  );
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/** Resolves the user from a personal ingest token (`flw_...`). */
+export async function authenticate(
+  db: SupabaseClient,
+  req: Request,
+): Promise<string | null> {
+  const header = req.headers.get("x-flow-token") ??
+    req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ??
+    "";
+  const token = header.trim();
+  if (!token.startsWith("flw_")) return null;
+
+  const { data, error } = await db
+    .from("ingest_tokens")
+    .select("id, user_id")
+    .eq("token_hash", await sha256Hex(token))
+    .eq("revoked", false)
+    .maybeSingle();
+
+  if (error || !data) return null;
+
+  await db
+    .from("ingest_tokens")
+    .update({ last_used_at: new Date().toISOString() })
+    .eq("id", data.id);
+
+  return data.user_id as string;
+}
+
+const normalize = (value: string) =>
+  value.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
+
+function findByNameOrUuid(
+  rows: EntityRow[],
+  key: string | undefined,
+  nameField = "name",
+): EntityRow | undefined {
+  if (!key?.trim()) return undefined;
+  const wanted = normalize(key);
+  return rows.find((row) => row.uuid === key.trim()) ??
+    rows.find((row) => normalize(String(row.data[nameField] ?? "")) === wanted);
+}
+
+async function loadEntities(
+  db: SupabaseClient,
+  userId: string,
+  entityType: string,
+): Promise<EntityRow[]> {
+  const { data, error } = await db
+    .from("sync_entities")
+    .select("uuid, data")
+    .eq("user_id", userId)
+    .eq("entity_type", entityType)
+    .eq("deleted", false);
+  if (error) throw error;
+  return (data ?? []) as EntityRow[];
+}
+
+async function loadSettings(
+  db: SupabaseClient,
+  userId: string,
+): Promise<IngestSettings> {
+  const { data } = await db
+    .from("ingest_settings")
+    .select("*")
+    .eq("user_id", userId)
+    .maybeSingle();
+  return { ...DEFAULT_SETTINGS, ...(data ?? {}) } as IngestSettings;
+}
+
+function resolveAccount(
+  accounts: EntityRow[],
+  settings: IngestSettings,
+  input: PaymentInput,
+): EntityRow | undefined {
+  const active = accounts.filter((row) => row.data.archived !== true);
+
+  const explicit = findByNameOrUuid(accounts, input.account);
+  if (explicit) return explicit;
+
+  if (input.card) {
+    const card = normalize(input.card);
+    for (const [pattern, accountKey] of Object.entries(settings.card_accounts)) {
+      const p = normalize(pattern);
+      if (p && (card.includes(p) || p.includes(card))) {
+        const mapped = findByNameOrUuid(accounts, accountKey);
+        if (mapped) return mapped;
+      }
+    }
+    // A card called like an account ("BBVA") maps to that account
+    const byCardName = findByNameOrUuid(active, input.card);
+    if (byCardName) return byCardName;
+  }
+
+  const fallback = findByNameOrUuid(
+    accounts,
+    settings.default_account_uuid ?? undefined,
+  );
+  if (fallback) return fallback;
+
+  const sorted = [...active].sort(
+    (a, b) => Number(a.data.sortOrder ?? 0) - Number(b.data.sortOrder ?? 0),
+  );
+  return sorted.find((row) =>
+    input.currency && row.data.currency === input.currency
+  ) ?? sorted[0];
+}
+
+function resolveCategory(
+  categories: EntityRow[],
+  settings: IngestSettings,
+  input: PaymentInput,
+): EntityRow | undefined {
+  const explicit = findByNameOrUuid(categories, input.category);
+  if (explicit) return explicit;
+  if (!input.merchant) return undefined;
+
+  const merchant = normalize(input.merchant);
+  for (const rule of settings.merchant_rules) {
+    if (rule.match && merchant.includes(normalize(rule.match))) {
+      const category = findByNameOrUuid(categories, rule.category);
+      if (category) return category;
+    }
+  }
+  return undefined;
+}
+
+const sourceTag = (source: IngestSource) => `ingest:source:${source}`;
+
+const SOURCE_LABEL: Record<IngestSource, string> = {
+  apple_pay: "Apple Pay",
+  email: "Gmail",
+  api: "API",
+};
+
+/**
+ * The same purchase often arrives twice (Wallet notification and bank
+ * e-mail). A transaction matches when it has the same amount and direction,
+ * happened within the dedupe window, and wasn't already matched by this
+ * source (so two identical coffees paid with Apple Pay stay two).
+ */
+async function findDuplicate(
+  db: SupabaseClient,
+  userId: string,
+  input: PaymentInput,
+  signedAmount: number,
+  date: Date,
+  windowHours: number,
+): Promise<EntityRow | undefined> {
+  const windowMs = windowHours * 3600 * 1000;
+  const { data, error } = await db
+    .from("sync_entities")
+    .select("uuid, data")
+    .eq("user_id", userId)
+    .eq("entity_type", "transaction")
+    .eq("deleted", false)
+    .gte("data->>transactionDate", new Date(date.getTime() - windowMs).toISOString())
+    .lte("data->>transactionDate", new Date(date.getTime() + windowMs).toISOString());
+  if (error) throw error;
+
+  const candidates = ((data ?? []) as EntityRow[]).filter(({ data: tx }) => {
+    const tags = (tx.extraTags as string[] | undefined) ?? [];
+    return tx.isDeleted !== true &&
+      Math.abs(Number(tx.amount) - signedAmount) < 0.005 &&
+      (!input.currency || tx.currency === input.currency) &&
+      !tags.includes(sourceTag(input.source)) &&
+      // Transfers are never purchases
+      !String(tx.extra ?? "").includes("@flow/default-transfer");
+  });
+
+  const distance = (row: EntityRow) =>
+    Math.abs(new Date(String(row.data.transactionDate)).getTime() - date.getTime());
+  return candidates.sort((a, b) => distance(a) - distance(b))[0];
+}
+
+async function recordEvent(
+  db: SupabaseClient,
+  userId: string,
+  input: PaymentInput,
+  result: IngestResult,
+  error?: string,
+) {
+  const { error: insertError } = await db.from("ingest_events").insert({
+    user_id: userId,
+    source: input.source,
+    external_id: input.externalId ?? null,
+    status: result.status,
+    parsed: input.parsed ?? {
+      amount: input.amount,
+      currency: input.currency,
+      merchant: input.merchant,
+      card: input.card,
+      date: input.date,
+    },
+    summary: result.summary,
+    transaction_uuid: result.transactionUuid ?? null,
+    error: error ?? null,
+  });
+  if (insertError) console.warn("Failed to record ingest event", insertError);
+}
+
+export async function isAlreadyProcessed(
+  db: SupabaseClient,
+  userId: string,
+  source: IngestSource,
+  externalId?: string,
+): Promise<boolean> {
+  if (!externalId) return false;
+  const { data } = await db
+    .from("ingest_events")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("source", source)
+    .eq("external_id", externalId)
+    .maybeSingle();
+  return data != null;
+}
+
+export async function recordIgnored(
+  db: SupabaseClient,
+  userId: string,
+  input: Omit<PaymentInput, "amount"> & { amount?: number },
+  summary: string,
+): Promise<IngestResult> {
+  const result: IngestResult = { status: "ignored", summary };
+  await recordEvent(db, userId, { amount: 0, ...input }, result);
+  return result;
+}
+
+export async function ingestPayment(
+  db: SupabaseClient,
+  userId: string,
+  input: PaymentInput,
+): Promise<IngestResult> {
+  if (await isAlreadyProcessed(db, userId, input.source, input.externalId)) {
+    return { status: "duplicate", summary: "Already processed" };
+  }
+
+  try {
+    if (!Number.isFinite(input.amount) || input.amount <= 0) {
+      throw new Error("Invalid amount");
+    }
+
+    const [settings, accounts, categories] = await Promise.all([
+      loadSettings(db, userId),
+      loadEntities(db, userId, "account"),
+      loadEntities(db, userId, "category"),
+    ]);
+
+    const account = resolveAccount(accounts, settings, input);
+    if (!account) {
+      throw new Error(
+        "No accounts synced yet. Open Flow and enable cloud sync first.",
+      );
+    }
+
+    const date = input.date && !Number.isNaN(Date.parse(input.date))
+      ? new Date(input.date)
+      : new Date();
+    const signedAmount = (input.type === "income" ? 1 : -1) *
+      Math.round(input.amount * 100) / 100;
+    const accountCurrency = String(account.data.currency);
+    const label = SOURCE_LABEL[input.source];
+
+    const duplicate = await findDuplicate(
+      db,
+      userId,
+      { ...input, currency: input.currency ?? accountCurrency },
+      signedAmount,
+      date,
+      settings.dedupe_window_hours,
+    );
+
+    if (duplicate) {
+      const tx = duplicate.data;
+      const tags = new Set((tx.extraTags as string[] | undefined) ?? []);
+      tags.add(sourceTag(input.source));
+      const patched: Json = { ...tx, extraTags: [...tags] };
+      if (!tx.title && input.merchant) patched.title = input.merchant;
+      if (!tx.categoryUuid) {
+        const category = resolveCategory(categories, settings, input);
+        if (category) patched.categoryUuid = category.uuid;
+      }
+
+      const { error } = await db
+        .from("sync_entities")
+        .update({ data: patched, updated_by: `ingest:${input.source}` })
+        .eq("user_id", userId)
+        .eq("entity_type", "transaction")
+        .eq("uuid", duplicate.uuid);
+      if (error) throw error;
+
+      const result: IngestResult = {
+        status: "duplicate",
+        transactionUuid: duplicate.uuid,
+        summary: `${label}: matched existing "${tx.title ?? ""}" (${signedAmount})`,
+      };
+      await recordEvent(db, userId, input, result);
+      return result;
+    }
+
+    const category = resolveCategory(categories, settings, input);
+    const notes: string[] = [];
+    if (input.notes) notes.push(input.notes);
+    notes.push(`_Imported automatically from ${label}_`);
+    if (input.card) notes.push(`Card: ${input.card}`);
+    const foreignCurrency = input.currency && input.currency !== accountCurrency;
+    if (foreignCurrency) {
+      notes.push(
+        `⚠️ Original amount: ${input.amount} ${input.currency} — review the converted amount.`,
+      );
+    }
+
+    const uuid = crypto.randomUUID();
+    const transaction: Json = {
+      uuid,
+      createdDate: new Date().toISOString(),
+      transactionDate: date.toISOString(),
+      isDeleted: false,
+      deletedDate: null,
+      title: input.merchant?.slice(0, 256) ?? label,
+      description: notes.join("\n\n"),
+      location: null,
+      amount: signedAmount,
+      isPending: settings.mark_pending || Boolean(foreignCurrency),
+      currency: accountCurrency,
+      subtype: null,
+      extra: null,
+      extraTags: ["flow:ingest", sourceTag(input.source)],
+      tagsUuids: [],
+      attachmentsUuids: [],
+      categoryUuid: category?.uuid ?? null,
+      accountUuid: account.uuid,
+    };
+
+    const { error } = await db.from("sync_entities").insert({
+      user_id: userId,
+      entity_type: "transaction",
+      uuid,
+      data: transaction,
+      updated_by: `ingest:${input.source}`,
+    });
+    if (error) throw error;
+
+    const result: IngestResult = {
+      status: "imported",
+      transactionUuid: uuid,
+      summary: `${label}: ${transaction.title} ${signedAmount} ${accountCurrency} → ${account.data.name}`,
+    };
+    await recordEvent(db, userId, input, result);
+    return result;
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    const result: IngestResult = { status: "error", summary: message };
+    await recordEvent(db, userId, input, result, message);
+    return result;
+  }
+}

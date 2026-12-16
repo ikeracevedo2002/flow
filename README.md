@@ -183,3 +183,7 @@ to enhance the UI for desktop experience for now.
 [^3]: Please double-check from the official website, may be outdated. Visit
 <https://docs.objectbox.io/getting-started#add-objectbox-to-your-project>
 (make sure to choose Flutter to see the script).
+
+## Flow Cloud (web, sync, Apple Pay & Gmail)
+
+This fork adds an optional serverless backend (Supabase) with a web companion, real-time multi-device sync and automatic payment import from Apple Pay and Gmail. See [docs/cloud/README.md](docs/cloud/README.md).
