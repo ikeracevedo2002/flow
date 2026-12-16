@@ -57,7 +57,7 @@ La web no puede usar ObjectBox (no funciona en navegadores), así que lee y escr
    supabase secrets set OPENCODE_API_KEY=...
    ```
 
-   Se usa **DeepSeek V4.1 Flash 1214** (`deepseek-v4.1-flash`) con razonamiento `high` y, si falla, **DeepSeek V4.1 Flash 1214 Fast** (`deepseek-v4.1-flash-fast`), también en `high`. La respuesta se pide en JSON con un esquema fijo (importe, moneda, comercio, tarjeta, tipo) y se valida antes de usarla. Puedes cambiar los modelos con `FLOW_LLM_MODEL` y `FLOW_LLM_FALLBACK_MODEL`. Si OpenCode rechaza DeepSeek por la región, activa *Global* en *Settings › Privacy* de tu workspace de OpenCode. Sin la clave se usan solo las reglas heurísticas (español e inglés).
+   Se usa **DeepSeek V4.1 Flash 1214** (`deepseek-v4.1-flash`) con razonamiento `high` y, si falla, **Muse Ember 1.1** (`muse-ember-1.1`, por la API *Responses*), también en `high`. Ojo: Muse Ember 1.1 no es de retención cero (OpenCode indica 30 días). La respuesta se pide en JSON con un esquema fijo (importe, moneda, comercio, tarjeta, tipo) y se valida antes de usarla. Puedes cambiar los modelos con `FLOW_LLM_MODEL` y `FLOW_LLM_FALLBACK_MODEL`. Si OpenCode rechaza DeepSeek por la región, activa *Global* en *Settings › Privacy* de tu workspace de OpenCode. Sin la clave se usan solo las reglas heurísticas (español e inglés).
 
 Necesitarás la **Project URL** y la **publishable (anon) key** (*Project Settings › API*). La anon key es pública por diseño; los datos los protege RLS.
 

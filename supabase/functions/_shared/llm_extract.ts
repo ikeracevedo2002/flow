@@ -11,8 +11,7 @@ import { htmlToText } from "./email_parser.ts";
 const BASE_URL = "https://opencode.ai/inference/go/openai/v1";
 // "DeepSeek V4.1 Flash 1214"
 const DEFAULT_MODEL = "deepseek-v4.1-flash";
-// "DeepSeek V4.1 Flash 1214 Fast": separate deployment of the same model
-const DEFAULT_FALLBACK_MODEL = "deepseek-v4.1-flash-fast";
+const DEFAULT_FALLBACK_MODEL = "muse-ember-1.1";
 const REASONING_EFFORT = "high";
 const TIMEOUT_MS = 60_000;
 
@@ -127,31 +126,88 @@ export function toParsedPayment(
   };
 }
 
+/**
+ * OpenCode Go serves each model on its native API: DeepSeek on Chat
+ * Completions, Muse/GPT on Responses (see https://opencode.ai/inference/go/v1/models).
+ */
+export function apiFor(model: string): "chat" | "responses" {
+  return /^(muse-|gpt-)/.test(model) ? "responses" : "chat";
+}
+
+function requestBody(model: string, userContent: string) {
+  if (apiFor(model) === "responses") {
+    return {
+      model,
+      reasoning: { effort: REASONING_EFFORT },
+      max_output_tokens: 16000,
+      text: {
+        format: {
+          type: "json_schema",
+          name: "payment",
+          strict: true,
+          schema: SCHEMA,
+        },
+      },
+      instructions: SYSTEM_PROMPT,
+      input: userContent,
+    };
+  }
+  return {
+    model,
+    reasoning_effort: REASONING_EFFORT,
+    max_tokens: 16000,
+    response_format: {
+      type: "json_schema",
+      json_schema: { name: "payment", strict: true, schema: SCHEMA },
+    },
+    messages: [
+      { role: "system", content: SYSTEM_PROMPT },
+      { role: "user", content: userContent },
+    ],
+  };
+}
+
+// deno-lint-ignore no-explicit-any
+function answerText(model: string, data: any): string {
+  if (apiFor(model) === "responses") {
+    if (data?.status === "incomplete") {
+      throw new Error(
+        `${model}: answer incomplete (${data?.incomplete_details?.reason})`,
+      );
+    }
+    if (typeof data?.output_text === "string") return data.output_text;
+    return (data?.output ?? [])
+      // deno-lint-ignore no-explicit-any
+      .filter((item: any) => item?.type === "message")
+      // deno-lint-ignore no-explicit-any
+      .flatMap((item: any) => item.content ?? [])
+      // deno-lint-ignore no-explicit-any
+      .filter((part: any) => part?.type === "output_text")
+      // deno-lint-ignore no-explicit-any
+      .map((part: any) => part.text)
+      .join("");
+  }
+  const choice = data?.choices?.[0];
+  if (choice?.finish_reason === "length") {
+    throw new Error(`${model}: answer cut off (max_tokens)`);
+  }
+  return String(choice?.message?.content ?? "");
+}
+
 async function askModel(
   model: string,
   apiKey: string,
   userContent: string,
 ): Promise<LlmPayment> {
-  const res = await fetch(`${BASE_URL}/chat/completions`, {
+  const path = apiFor(model) === "responses" ? "responses" : "chat/completions";
+  const res = await fetch(`${BASE_URL}/${path}`, {
     method: "POST",
     headers: {
       "Authorization": `Bearer ${apiKey}`,
       "Content-Type": "application/json",
     },
     signal: AbortSignal.timeout(TIMEOUT_MS),
-    body: JSON.stringify({
-      model,
-      reasoning_effort: REASONING_EFFORT,
-      max_tokens: 16000,
-      response_format: {
-        type: "json_schema",
-        json_schema: { name: "payment", strict: true, schema: SCHEMA },
-      },
-      messages: [
-        { role: "system", content: SYSTEM_PROMPT },
-        { role: "user", content: userContent },
-      ],
-    }),
+    body: JSON.stringify(requestBody(model, userContent)),
   });
 
   if (!res.ok) {
@@ -159,12 +215,7 @@ async function askModel(
     throw new Error(`${model}: HTTP ${res.status} ${detail}`);
   }
 
-  const data = await res.json();
-  const choice = data?.choices?.[0];
-  if (choice?.finish_reason === "length") {
-    throw new Error(`${model}: answer cut off (max_tokens)`);
-  }
-  const answer = parseLlmAnswer(String(choice?.message?.content ?? ""));
+  const answer = parseLlmAnswer(answerText(model, await res.json()));
   if (!answer) throw new Error(`${model}: answer doesn't match the schema`);
   return answer;
 }

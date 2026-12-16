@@ -78,20 +78,41 @@ test("uses the primary model with high reasoning and a JSON schema", async () =>
   );
 });
 
-test("falls back when the primary fails or answers badly", async () => {
+test("falls back to Muse Ember on the Responses API", async () => {
   vars.OPENCODE_API_KEY = "k";
-  const models: string[] = [];
-  globalThis.fetch = (async (_url: string, init: RequestInit) => {
-    const { model } = JSON.parse(String(init.body));
-    models.push(model);
-    return model === "deepseek-v4.1-flash"
-      ? reply("I think it's a payment", 200)
-      : reply(goodAnswer);
+  const calls: { url: string; body: Record<string, unknown> }[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    calls.push({ url, body });
+    if (body.model === "deepseek-v4.1-flash") {
+      return reply("I think it's a payment", 200);
+    }
+    return new Response(JSON.stringify({
+      status: "completed",
+      output: [
+        { type: "reasoning", summary: [] },
+        {
+          type: "message",
+          content: [{ type: "output_text", text: goodAnswer }],
+        },
+      ],
+    }));
   }) as typeof fetch;
 
   const out = await extractWithLlm(email);
-  assert.deepEqual(models, ["deepseek-v4.1-flash", "deepseek-v4.1-flash-fast"]);
-  assert.equal(out?.model, "deepseek-v4.1-flash-fast");
+  assert.deepEqual(calls.map((c) => c.body.model), [
+    "deepseek-v4.1-flash",
+    "muse-ember-1.1",
+  ]);
+  assert.match(calls[0].url, /\/chat\/completions$/);
+  assert.match(calls[1].url, /\/responses$/);
+  assert.deepEqual(calls[1].body.reasoning, { effort: "high" });
+  assert.equal(
+    (calls[1].body.text as { format: { type: string } }).format.type,
+    "json_schema",
+  );
+  assert.equal(out?.model, "muse-ember-1.1");
+  assert.equal(out?.payment?.merchant, "MERCADONA");
 
   globalThis.fetch = (async () => reply("", 500)) as typeof fetch;
   await assert.rejects(extractWithLlm(email), /All models failed/);
