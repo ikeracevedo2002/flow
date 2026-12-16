@@ -40,7 +40,7 @@ jobs:
 
       - name: Build (no code signing)
         run: >
-          flutter build ios --release --no-codesign
+          flutter build ios --release --no-codesign --no-tree-shake-icons
           --dart-define=FLOW_CLOUD_URL=${{ vars.FLOW_CLOUD_URL }}
           --dart-define=FLOW_CLOUD_ANON_KEY=${{ vars.FLOW_CLOUD_ANON_KEY }}
 
