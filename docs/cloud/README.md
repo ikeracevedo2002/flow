@@ -79,39 +79,35 @@ y sube `build/web` (Cloudflare Pages, Netlify, Vercel, S3…). Para servirla en 
 
 ## 3. Conectar la app
 
-*Ajustes › Flow Cloud*: introduce la URL y la clave del proyecto (o compílalas en la app con los mismos `--dart-define`) e inicia sesión con Apple, Google o correo (ver 3b).
+*Ajustes › Flow Cloud*: introduce la URL y la clave del proyecto (o compílalas en la app con los mismos `--dart-define`) e inicia sesión con Google o con correo (ver 3b).
 
 - Si la nube ya tiene datos (p. ej. segundo dispositivo), Flow no sincroniza nada hasta que elijas **usar los de la nube** (reemplaza las cuentas, categorías y transacciones de este dispositivo) o **combinar**. Las cuentas y categorías con el mismo nombre se fusionan.
 - Usa la misma cuenta en la web.
 
-## 3b. Inicio de sesión: Google, Apple o correo
+## 3b. Inicio de sesión: Google o correo
 
-La app y la web ofrecen **Continuar con Apple**, **Continuar con Google** y **correo + contraseña** (con "¿Olvidaste tu contraseña?" y "Cambiar contraseña"). Las tres son la misma cuenta de Supabase: si usas el mismo correo, Supabase vincula las identidades.
+La app y la web ofrecen **Continuar con Google** y **correo + contraseña** (con "¿Olvidaste tu contraseña?" y "Cambiar contraseña"). Son la misma cuenta de Supabase: si usas el mismo correo en ambos métodos, Supabase vincula las identidades. Todo es gratuito.
 
-Configuración (una sola vez, en el panel de Supabase):
+Configuración (una sola vez):
 
-1. *Authentication › URL Configuration*:
+1. Supabase › *Authentication › URL Configuration*:
    - **Site URL**: la URL de tu web (p. ej. `https://<usuario>.github.io/flow/`).
    - **Redirect URLs**: añade esa misma URL y `flow-mn://login-callback/` (el esquema de la app, ya registrado en iOS y Android).
-2. **Google** (*Authentication › Providers › Google*):
-   - En [Google Cloud Console](https://console.cloud.google.com/apis/credentials) crea un *ID de cliente OAuth* de tipo **Aplicación web**.
+2. **Google** (Supabase › *Authentication › Providers › Google*):
+   - En [Google Cloud Console](https://console.cloud.google.com/apis/credentials) configura la *pantalla de consentimiento OAuth* (tipo externo; los permisos básicos de email/perfil no requieren verificación de Google) y crea un *ID de cliente OAuth* de tipo **Aplicación web**.
    - *URI de redirección autorizados*: `https://<proyecto>.supabase.co/auth/v1/callback`.
    - Copia Client ID y Client Secret en Supabase y actívalo.
-3. **Apple** (*Authentication › Providers › Apple*), requiere cuenta de Apple Developer:
-   - En *Certificates, Identifiers & Profiles* activa **Sign in with Apple** en el App ID de la app (el bundle id, p. ej. `mn.flow.flow`). El proyecto iOS ya incluye el entitlement `com.apple.developer.applesignin`.
-   - Para la web y Android crea un **Services ID** (p. ej. `mn.flow.web`) con dominio `<proyecto>.supabase.co` y return URL `https://<proyecto>.supabase.co/auth/v1/callback`, y una **clave** de Sign in with Apple.
-   - En Supabase pon en *Client IDs* el Services ID **y** el bundle id separados por comas, y genera el *Secret Key* con la clave (el panel tiene un generador). Ese secreto caduca cada 6 meses: renuévalo.
 
-Cómo funciona en cada plataforma:
+| | Google | Correo |
+|---|---|---|
+| iPhone/iPad | Navegador integrado → vuelve a la app con `flow-mn://` | ✓ |
+| Android | Navegador integrado (Custom Tab) | ✓ |
+| Web | Redirección a Google | ✓ |
+| macOS/Windows/Linux | Abre el navegador; requiere que el sistema abra `flow-mn://` en Flow | ✓ |
 
-| | Apple | Google | Correo |
-|---|---|---|---|
-| iPhone/iPad | Hoja nativa de Apple (`signInWithIdToken` + nonce) | Navegador integrado → vuelve con `flow-mn://` | ✓ |
-| Android | Navegador integrado (Custom Tab) | Navegador integrado | ✓ |
-| Web | Redirección a Apple | Redirección a Google | ✓ |
-| macOS/Windows/Linux | Abre el navegador; requiere que el sistema abra `flow-mn://` en Flow | igual | ✓ |
+El flujo OAuth usa PKCE. Si no configuras Google, su botón mostrará un error del proveedor y el login por correo sigue funcionando.
 
-Todos los flujos OAuth usan PKCE. Si no configuras Google o Apple, sus botones mostrarán un error del proveedor y el login por correo sigue funcionando.
+**¿Y "Iniciar sesión con Apple"?** Se descartó: Apple exige una cuenta de Apple Developer de pago (99 USD/año) para generar las claves, también si se usa a través de Auth0 o Clerk (Clerk solo ofrece claves compartidas en instancias de desarrollo, y su propia documentación pide igualmente la cuenta de Apple Developer). Si algún día tienes esa cuenta, se puede añadir como proveedor más de Supabase sin cambiar el resto.
 
 ## 4. Apple Pay (iPhone)
 

@@ -108,11 +108,6 @@ class _LoginPageState extends State<LoginPage> {
                     style: theme.textTheme.bodyMedium,
                   ),
                   OutlinedButton.icon(
-                    onPressed: _busy ? null : () => _oauth(OAuthProvider.apple),
-                    icon: const Icon(SimpleIcons.apple),
-                    label: Text(S.get("continueApple")),
-                  ),
-                  OutlinedButton.icon(
                     onPressed: _busy
                         ? null
                         : () => _oauth(OAuthProvider.google),

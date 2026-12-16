@@ -1,16 +1,12 @@
 import "dart:async";
-import "dart:convert";
 import "dart:io";
-import "dart:math";
 
-import "package:crypto/crypto.dart";
 import "package:flow/constants.dart";
 import "package:flow/services/cloud/cloud_sync_service.dart";
 import "package:flutter/foundation.dart";
 import "package:home_widget/home_widget.dart";
 import "package:logging/logging.dart";
 import "package:shared_preferences/shared_preferences.dart";
-import "package:sign_in_with_apple/sign_in_with_apple.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
 import "package:uuid/uuid.dart";
 
@@ -194,42 +190,6 @@ class CloudService {
       OAuthProvider.google,
       redirectTo: oauthRedirect,
       authScreenLaunchMode: LaunchMode.inAppBrowserView,
-    );
-  }
-
-  /// Native "Sign in with Apple" sheet on iOS; browser OAuth elsewhere.
-  Future<void> signInWithApple() async {
-    if (!Platform.isIOS) {
-      await client.auth.signInWithOAuth(
-        OAuthProvider.apple,
-        redirectTo: oauthRedirect,
-        authScreenLaunchMode: LaunchMode.inAppBrowserView,
-      );
-      return;
-    }
-
-    // Apple receives the hashed nonce, Supabase verifies the raw one
-    final Random random = Random.secure();
-    final String rawNonce = base64Url.encode(
-      List<int>.generate(32, (_) => random.nextInt(256)),
-    );
-    final String hashedNonce = sha256.convert(utf8.encode(rawNonce)).toString();
-
-    final AuthorizationCredentialAppleID credential =
-        await SignInWithApple.getAppleIDCredential(
-          scopes: [AppleIDAuthorizationScopes.email],
-          nonce: hashedNonce,
-        );
-
-    final String? idToken = credential.identityToken;
-    if (idToken == null) {
-      throw const AuthException("Apple didn't return an identity token");
-    }
-
-    await client.auth.signInWithIdToken(
-      provider: OAuthProvider.apple,
-      idToken: idToken,
-      nonce: rawNonce,
     );
   }
 

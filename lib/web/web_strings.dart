@@ -14,7 +14,6 @@ class S {
     "signIn": ("Iniciar sesión", "Sign in"),
     "signUp": ("Crear cuenta", "Create account"),
     "signOut": ("Cerrar sesión", "Sign out"),
-    "continueApple": ("Continuar con Apple", "Continue with Apple"),
     "continueGoogle": ("Continuar con Google", "Continue with Google"),
     "orEmail": ("o con correo", "or with e-mail"),
     "forgotPassword": ("¿Olvidaste tu contraseña?", "Forgot your password?"),

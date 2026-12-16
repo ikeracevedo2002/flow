@@ -9,18 +9,12 @@ site_url = "http://localhost:3000"
 additional_redirect_urls = ["flow-mn://login-callback/", "http://localhost:3000"]
 
 # Providers are configured in the dashboard for the hosted project
-# (Authentication › Providers). These blocks only affect `supabase start`.
+# (Authentication › Providers). This block only affects `supabase start`.
 [auth.external.google]
 enabled = false  # set true and export the env vars to test locally
 client_id = "env(GOOGLE_CLIENT_ID)"
 secret = "env(GOOGLE_CLIENT_SECRET)"
 skip_nonce_check = false
-
-[auth.external.apple]
-enabled = false  # set true and export the env vars to test locally
-# Services ID (web/Android OAuth) and the iOS bundle id (native sign in)
-client_id = "env(APPLE_CLIENT_IDS)"
-secret = "env(APPLE_SECRET)"
 
 # Ingestion endpoints authenticate with personal `flw_` tokens, not JWTs
 [functions.ingest]

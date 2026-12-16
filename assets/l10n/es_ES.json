@@ -377,7 +377,6 @@
   "preferences.cloud.changePassword.done": "Contraseña actualizada",
   "preferences.cloud.confirmEmail": "Revisa tu correo para confirmar la cuenta y luego inicia sesión.",
   "preferences.cloud.connect": "Conectar",
-  "preferences.cloud.continueWithApple": "Continuar con Apple",
   "preferences.cloud.continueWithGoogle": "Continuar con Google",
   "preferences.cloud.createToken": "Crear token de acceso",
   "preferences.cloud.createToken.copied": "Copiado al portapapeles. Pégalo en el Apps Script de Gmail (FLOW_TOKEN).",

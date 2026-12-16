@@ -146,11 +146,6 @@ class _CloudPreferencesPageState extends State<CloudPreferencesPage> {
         spacing: 12.0,
         children: [
           FilledButton.tonalIcon(
-            onPressed: () => _run(CloudService().signInWithApple),
-            icon: const Icon(SimpleIcons.apple),
-            label: Text("preferences.cloud.continueWithApple".t(context)),
-          ),
-          FilledButton.tonalIcon(
             onPressed: () => _run(CloudService().signInWithGoogle),
             icon: const Icon(SimpleIcons.google),
             label: Text("preferences.cloud.continueWithGoogle".t(context)),
