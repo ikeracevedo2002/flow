@@ -51,13 +51,13 @@ La web no puede usar ObjectBox (no funciona en navegadores), así que lee y escr
 
    O usa el workflow **Deploy Flow Cloud** (`.github/workflows/deploy-cloud.yaml`) con los secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` y `SUPABASE_PROJECT_REF`.
 3. En *Authentication › URL Configuration* pon como **Site URL** la URL de tu web (paso 2), para que los enlaces de confirmación de e-mail lleven allí. Si prefieres no confirmar e-mails (uso personal), desactiva *Confirm email* en *Authentication › Providers › Email*.
-4. (Opcional) Para que Claude interprete e-mails bancarios con formatos raros cuando las reglas no bastan:
+4. (Opcional) Para que una IA interprete e-mails bancarios con formatos raros cuando las reglas no bastan, usa tu clave de [OpenCode Go](https://opencode.ai/docs/go/):
 
    ```bash
-   supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
+   supabase secrets set OPENCODE_API_KEY=...
    ```
 
-   Sin esta clave se usan solo las reglas heurísticas (español e inglés). El modelo se puede cambiar con `FLOW_LLM_MODEL`.
+   Se usa **DeepSeek V4.1 Flash 1214** (`deepseek-v4.1-flash`) con razonamiento `high` y, si falla, **DeepSeek V4.1 Flash 1214 Fast** (`deepseek-v4.1-flash-fast`), también en `high`. La respuesta se pide en JSON con un esquema fijo (importe, moneda, comercio, tarjeta, tipo) y se valida antes de usarla. Puedes cambiar los modelos con `FLOW_LLM_MODEL` y `FLOW_LLM_FALLBACK_MODEL`. Si OpenCode rechaza DeepSeek por la región, activa *Global* en *Settings › Privacy* de tu workspace de OpenCode. Sin la clave se usan solo las reglas heurísticas (español e inglés).
 
 Necesitarás la **Project URL** y la **publishable (anon) key** (*Project Settings › API*). La anon key es pública por diseño; los datos los protege RLS.
 

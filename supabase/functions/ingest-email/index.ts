@@ -16,7 +16,7 @@ import {
   jsonResponse,
   recordIgnored,
 } from "../_shared/ingest.ts";
-import { extractWithClaude, llmAvailable } from "../_shared/llm_extract.ts";
+import { extractWithLlm, llmAvailable } from "../_shared/llm_extract.ts";
 
 const MIN_CONFIDENCE = 0.7;
 
@@ -53,12 +53,14 @@ Deno.serve(async (req) => {
 
   if ((!parsed || parsed.confidence < MIN_CONFIDENCE) && llmAvailable()) {
     try {
-      const fromClaude = await extractWithClaude(input);
-      // Claude saying "not a payment" overrides weak heuristics
-      parsed = fromClaude;
-      parser = "claude";
+      const fromLlm = await extractWithLlm(input);
+      if (fromLlm) {
+        // The model saying "not a payment" overrides weak heuristics
+        parsed = fromLlm.payment;
+        parser = `llm:${fromLlm.model}`;
+      }
     } catch (e) {
-      console.warn("Claude extraction failed, keeping heuristics", e);
+      console.warn("LLM extraction failed, keeping heuristics", e);
     }
   }
 
