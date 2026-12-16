@@ -9,15 +9,9 @@
 # repository's "Actions" tab.
 name: Build iOS (unsigned)
 on:
+  # Manual only: run it from the "Actions" tab of YOUR fork (billed to your
+  # personal account; free for public repositories).
   workflow_dispatch:
-  push:
-    branches: ["main", "develop", "feature/**"]
-    paths:
-      - "lib/**"
-      - "ios/**"
-      - "assets/**"
-      - "pubspec.*"
-      - ".github/workflows/build-ios-unsigned.yaml"
 
 concurrency:
   group: ios-unsigned-${{ github.ref }}
