@@ -1,12 +1,16 @@
 import "dart:async";
+import "dart:convert";
 import "dart:io";
+import "dart:math";
 
+import "package:crypto/crypto.dart";
 import "package:flow/constants.dart";
 import "package:flow/services/cloud/cloud_sync_service.dart";
 import "package:flutter/foundation.dart";
 import "package:home_widget/home_widget.dart";
 import "package:logging/logging.dart";
 import "package:shared_preferences/shared_preferences.dart";
+import "package:sign_in_with_apple/sign_in_with_apple.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
 import "package:uuid/uuid.dart";
 
@@ -34,7 +38,8 @@ class CloudConfig {
   bool get isValid =>
       Uri.tryParse(url)?.hasScheme == true && anonKey.trim().isNotEmpty;
 
-  String get ingestUrl => "${url.replaceAll(RegExp(r"/+$"), "")}"
+  String get ingestUrl =>
+      "${url.replaceAll(RegExp(r"/+$"), "")}"
       "/functions/v1/ingest";
 
   static Future<CloudConfig?> load() async {
@@ -127,10 +132,7 @@ class CloudService {
   Future<void> _connect(CloudConfig config) async {
     if (_config != null) return;
 
-    await Supabase.initialize(
-      url: config.url,
-      publishableKey: config.anonKey,
-    );
+    await Supabase.initialize(url: config.url, publishableKey: config.anonKey);
     _config = config;
     user.value = client.auth.currentUser;
 
@@ -139,16 +141,102 @@ class CloudService {
       user.value = state.session?.user;
 
       if (user.value != null && previous?.id != user.value!.id) {
-        unawaited(CloudSyncService().start());
+        unawaited(_onSignedIn());
       } else if (user.value == null) {
         unawaited(CloudSyncService().stop());
       }
     });
 
     if (user.value != null) {
-      unawaited(CloudSyncService().start());
+      unawaited(_onSignedIn());
     }
   }
+
+  /// True while waiting for the user to choose, on the first sign-in of this
+  /// device, between replacing local data with the cloud's or merging both.
+  final ValueNotifier<bool> pendingFirstSync = ValueNotifier<bool>(false);
+
+  Future<void> _onSignedIn() async {
+    try {
+      final String userId = user.value!.id;
+      if (await CloudSyncService.hasSyncedBefore(userId) ||
+          !await CloudSyncService().remoteHasData()) {
+        await CloudSyncService().start();
+        return;
+      }
+      pendingFirstSync.value = true;
+    } catch (e, stackTrace) {
+      _log.severe("Failed to start sync after sign in", e, stackTrace);
+    }
+  }
+
+  Future<void> resolveFirstSync({required bool replaceLocal}) async {
+    pendingFirstSync.value = false;
+    if (replaceLocal) {
+      await CloudSyncService().replaceLocalWithCloud();
+    } else {
+      await CloudSyncService().start();
+    }
+  }
+
+  Future<void> updatePassword(String password) =>
+      client.auth.updateUser(UserAttributes(password: password));
+
+  /// Deep link the OAuth provider returns to. `flow-mn` is already registered
+  /// on iOS and Android (Info.plist / AndroidManifest.xml); add it to
+  /// Supabase › Authentication › URL Configuration › Redirect URLs.
+  static const String oauthRedirect = "flow-mn://login-callback/";
+
+  /// Google sign-in through Supabase OAuth (PKCE). Opens the browser and
+  /// comes back via [oauthRedirect]; supabase_flutter picks up the session.
+  Future<void> signInWithGoogle() async {
+    await client.auth.signInWithOAuth(
+      OAuthProvider.google,
+      redirectTo: oauthRedirect,
+      authScreenLaunchMode: LaunchMode.inAppBrowserView,
+    );
+  }
+
+  /// Native "Sign in with Apple" sheet on iOS; browser OAuth elsewhere.
+  Future<void> signInWithApple() async {
+    if (!Platform.isIOS) {
+      await client.auth.signInWithOAuth(
+        OAuthProvider.apple,
+        redirectTo: oauthRedirect,
+        authScreenLaunchMode: LaunchMode.inAppBrowserView,
+      );
+      return;
+    }
+
+    // Apple receives the hashed nonce, Supabase verifies the raw one
+    final Random random = Random.secure();
+    final String rawNonce = base64Url.encode(
+      List<int>.generate(32, (_) => random.nextInt(256)),
+    );
+    final String hashedNonce = sha256.convert(utf8.encode(rawNonce)).toString();
+
+    final AuthorizationCredentialAppleID credential =
+        await SignInWithApple.getAppleIDCredential(
+          scopes: [AppleIDAuthorizationScopes.email],
+          nonce: hashedNonce,
+        );
+
+    final String? idToken = credential.identityToken;
+    if (idToken == null) {
+      throw const AuthException("Apple didn't return an identity token");
+    }
+
+    await client.auth.signInWithIdToken(
+      provider: OAuthProvider.apple,
+      idToken: idToken,
+      nonce: rawNonce,
+    );
+  }
+
+  Future<void> resetPassword(String email) => client.auth.resetPasswordForEmail(
+    email.trim(),
+    redirectTo: oauthRedirect,
+  );
 
   Future<void> signIn({required String email, required String password}) =>
       client.auth.signInWithPassword(email: email.trim(), password: password);
@@ -164,6 +252,7 @@ class CloudService {
   }
 
   Future<void> signOut() async {
+    pendingFirstSync.value = false;
     await CloudSyncService().stop();
     await client.auth.signOut();
     await _clearIngestBridge();

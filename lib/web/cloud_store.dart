@@ -107,9 +107,8 @@ class CloudStore extends ChangeNotifier {
       _rows.values.where((row) => row.type == type && !row.deleted);
 
   List<CloudRow> get accounts =>
-      _ofType("account").toList()..sort(
-        (a, b) => a.num_("sortOrder").compareTo(b.num_("sortOrder")),
-      );
+      _ofType("account").toList()
+        ..sort((a, b) => a.num_("sortOrder").compareTo(b.num_("sortOrder")));
 
   List<CloudRow> get activeAccounts =>
       accounts.where((account) => !account.flag("archived")).toList();
@@ -120,9 +119,7 @@ class CloudStore extends ChangeNotifier {
 
   /// Non-deleted transactions, newest first
   List<CloudRow> get transactions =>
-      _ofType("transaction")
-          .where((tx) => !tx.isTransactionDeleted)
-          .toList()
+      _ofType("transaction").where((tx) => !tx.isTransactionDeleted).toList()
         ..sort((a, b) => b.transactionDate.compareTo(a.transactionDate));
 
   CloudRow? row(String type, String? uuid) =>
@@ -296,11 +293,9 @@ class CloudStore extends ChangeNotifier {
     return json == null ? IngestSettings() : IngestSettings.fromJson(json);
   }
 
-  Future<void> saveIngestSettings(IngestSettings settings) =>
-      client.from("ingest_settings").upsert({
-        "user_id": client.auth.currentUser!.id,
-        ...settings.toJson(),
-      });
+  Future<void> saveIngestSettings(IngestSettings settings) => client
+      .from("ingest_settings")
+      .upsert({"user_id": client.auth.currentUser!.id, ...settings.toJson()});
 
   Future<List<Map<String, dynamic>>> ingestTokens() => client
       .from("ingest_tokens")

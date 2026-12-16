@@ -1,5 +1,6 @@
 import "package:flow/web/web_strings.dart";
 import "package:flutter/material.dart";
+import "package:simple_icons_flow/simple_icons_flow.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
 
 class LoginPage extends StatefulWidget {
@@ -22,6 +23,37 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
+  static String get _redirect => Uri.base.origin + Uri.base.path;
+
+  /// Full-page redirect to the provider; Supabase brings the user back here
+  /// and supabase_flutter exchanges the PKCE code for a session.
+  Future<void> _oauth(OAuthProvider provider) async {
+    try {
+      await Supabase.instance.client.auth.signInWithOAuth(
+        provider,
+        redirectTo: _redirect,
+      );
+    } on AuthException catch (e) {
+      setState(() => _message = e.message);
+    }
+  }
+
+  Future<void> _resetPassword() async {
+    if (!_email.text.contains("@")) {
+      setState(() => _message = S.get("email"));
+      return;
+    }
+    try {
+      await Supabase.instance.client.auth.resetPasswordForEmail(
+        _email.text.trim(),
+        redirectTo: _redirect,
+      );
+      setState(() => _message = S.get("resetSent"));
+    } on AuthException catch (e) {
+      setState(() => _message = e.message);
+    }
+  }
+
   Future<void> _submit({required bool signUp}) async {
     setState(() {
       _busy = true;
@@ -33,7 +65,7 @@ class _LoginPageState extends State<LoginPage> {
         final AuthResponse response = await auth.signUp(
           email: _email.text.trim(),
           password: _password.text,
-          emailRedirectTo: Uri.base.origin + Uri.base.path,
+          emailRedirectTo: _redirect,
         );
         if (response.session == null) _message = S.get("confirmEmail");
       } else {
@@ -75,6 +107,26 @@ class _LoginPageState extends State<LoginPage> {
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium,
                   ),
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : () => _oauth(OAuthProvider.apple),
+                    icon: const Icon(SimpleIcons.apple),
+                    label: Text(S.get("continueApple")),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => _oauth(OAuthProvider.google),
+                    icon: const Icon(SimpleIcons.google),
+                    label: Text(S.get("continueGoogle")),
+                  ),
+                  Row(
+                    spacing: 12.0,
+                    children: [
+                      const Expanded(child: Divider()),
+                      Text(S.get("orEmail"), style: theme.textTheme.bodySmall),
+                      const Expanded(child: Divider()),
+                    ],
+                  ),
                   TextField(
                     controller: _email,
                     keyboardType: TextInputType.emailAddress,
@@ -89,7 +141,10 @@ class _LoginPageState extends State<LoginPage> {
                     onSubmitted: (_) => _submit(signUp: false),
                   ),
                   if (_message != null)
-                    Text(_message!, style: TextStyle(color: theme.colorScheme.error)),
+                    Text(
+                      _message!,
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
                   FilledButton(
                     onPressed: _busy ? null : () => _submit(signUp: false),
                     child: Text(S.get("signIn")),
@@ -97,6 +152,10 @@ class _LoginPageState extends State<LoginPage> {
                   TextButton(
                     onPressed: _busy ? null : () => _submit(signUp: true),
                     child: Text(S.get("signUp")),
+                  ),
+                  TextButton(
+                    onPressed: _busy ? null : _resetPassword,
+                    child: Text(S.get("forgotPassword")),
                   ),
                 ],
               ),
@@ -106,4 +165,82 @@ class _LoginPageState extends State<LoginPage> {
       ),
     );
   }
+}
+
+/// Shown after opening a password-reset link (Supabase `passwordRecovery`).
+class SetPasswordPage extends StatefulWidget {
+  final VoidCallback onDone;
+
+  const SetPasswordPage({super.key, required this.onDone});
+
+  @override
+  State<SetPasswordPage> createState() => _SetPasswordPageState();
+}
+
+class _SetPasswordPageState extends State<SetPasswordPage> {
+  final TextEditingController _password = TextEditingController();
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await Supabase.instance.client.auth.updateUser(
+        UserAttributes(password: _password.text),
+      );
+      widget.onDone();
+    } on AuthException catch (e) {
+      setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380.0),
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 16.0,
+            children: [
+              Text(
+                S.get("newPassword"),
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              TextField(
+                controller: _password,
+                obscureText: true,
+                autofillHints: const [AutofillHints.newPassword],
+                decoration: InputDecoration(labelText: S.get("password")),
+                onSubmitted: (_) => _save(),
+              ),
+              if (_error != null)
+                Text(
+                  _error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              FilledButton(
+                onPressed: _busy ? null : _save,
+                child: Text(S.get("save")),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 }

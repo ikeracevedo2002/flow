@@ -3,7 +3,8 @@ import "dart:ui";
 /// Tiny i18n for the web companion (Spanish / English). The mobile app's
 /// FlowLocalizations depends on native-only services, so it isn't reused.
 class S {
-  static final bool _es = PlatformDispatcher.instance.locale.languageCode == "es";
+  static final bool _es =
+      PlatformDispatcher.instance.locale.languageCode == "es";
 
   static String get(String key) =>
       (_es ? _strings[key]?.$1 : _strings[key]?.$2) ?? key;
@@ -13,6 +14,15 @@ class S {
     "signIn": ("Iniciar sesión", "Sign in"),
     "signUp": ("Crear cuenta", "Create account"),
     "signOut": ("Cerrar sesión", "Sign out"),
+    "continueApple": ("Continuar con Apple", "Continue with Apple"),
+    "continueGoogle": ("Continuar con Google", "Continue with Google"),
+    "orEmail": ("o con correo", "or with e-mail"),
+    "forgotPassword": ("¿Olvidaste tu contraseña?", "Forgot your password?"),
+    "resetSent": (
+      "Te hemos enviado un enlace para restablecer la contraseña.",
+      "We've sent you a link to reset your password.",
+    ),
+    "newPassword": ("Nueva contraseña", "New password"),
     "email": ("Correo electrónico", "E-mail"),
     "password": ("Contraseña", "Password"),
     "confirmEmail": (

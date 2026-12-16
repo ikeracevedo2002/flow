@@ -33,7 +33,8 @@ class OverviewPage extends StatelessWidget {
     for (final CloudRow account in accounts) {
       if (account.flag("excludeFromTotalBalance")) continue;
       final String currency = account.str("currency") ?? "";
-      totals[currency] = (totals[currency] ?? 0) + store.balanceOf(account.uuid);
+      totals[currency] =
+          (totals[currency] ?? 0) + store.balanceOf(account.uuid);
     }
 
     final DateTime now = DateTime.now();

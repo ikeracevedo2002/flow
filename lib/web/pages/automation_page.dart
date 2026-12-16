@@ -155,7 +155,9 @@ class _AutomationPageState extends State<AutomationPage> {
                 children: [
                   Text(S.get("endpoints"), style: theme.textTheme.titleMedium),
                   const Text("Gmail · FLOW_ENDPOINT"),
-                  const _CopyField(value: "$_cloudUrl/functions/v1/ingest-email"),
+                  const _CopyField(
+                    value: "$_cloudUrl/functions/v1/ingest-email",
+                  ),
                   const Text("Shortcuts / API"),
                   const _CopyField(value: "$_cloudUrl/functions/v1/ingest"),
                 ],
@@ -196,7 +198,13 @@ class _AutomationPageState extends State<AutomationPage> {
             trailing: DropdownButton<int>(
               value: settings.dedupeWindowHours,
               items: [
-                for (final int hours in {6, 24, 48, 72, settings.dedupeWindowHours})
+                for (final int hours in {
+                  6,
+                  24,
+                  48,
+                  72,
+                  settings.dedupeWindowHours,
+                })
                   DropdownMenuItem(value: hours, child: Text("$hours h")),
               ],
               onChanged: (value) {

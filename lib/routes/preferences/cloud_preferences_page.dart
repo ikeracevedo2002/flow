@@ -12,6 +12,7 @@ import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:material_symbols_icons_flow/symbols.dart";
 import "package:moment_dart/moment_dart.dart";
+import "package:simple_icons_flow/simple_icons_flow.dart";
 import "package:supabase_flutter/supabase_flutter.dart" show User;
 
 /// Preferences › Flow Cloud: connect to the user's Supabase project, sign in,
@@ -140,59 +141,173 @@ class _CloudPreferencesPageState extends State<CloudPreferencesPage> {
   List<Widget> _buildSignIn(BuildContext context) => [
     ListHeader("preferences.cloud.account".t(context)),
     Frame(
-      child: AutofillGroup(
-        child: Column(
-          spacing: 12.0,
-          children: [
-            TextField(
-              controller: _email,
-              keyboardType: TextInputType.emailAddress,
-              autofillHints: const [AutofillHints.email],
-              decoration: InputDecoration(
-                labelText: "preferences.cloud.email".t(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 12.0,
+        children: [
+          FilledButton.tonalIcon(
+            onPressed: () => _run(CloudService().signInWithApple),
+            icon: const Icon(SimpleIcons.apple),
+            label: Text("preferences.cloud.continueWithApple".t(context)),
+          ),
+          FilledButton.tonalIcon(
+            onPressed: () => _run(CloudService().signInWithGoogle),
+            icon: const Icon(SimpleIcons.google),
+            label: Text("preferences.cloud.continueWithGoogle".t(context)),
+          ),
+          Row(
+            spacing: 12.0,
+            children: [
+              const Expanded(child: Divider()),
+              Text(
+                "preferences.cloud.orWithEmail".t(context),
+                style: context.textTheme.bodySmall,
               ),
-            ),
-            TextField(
-              controller: _password,
-              obscureText: true,
-              autofillHints: const [AutofillHints.password],
-              decoration: InputDecoration(
-                labelText: "preferences.cloud.password".t(context),
-              ),
-            ),
-            Row(
+              const Expanded(child: Divider()),
+            ],
+          ),
+          AutofillGroup(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 12.0,
               children: [
-                Expanded(
-                  child: FilledButton(
-                    onPressed: () => _run(() async {
-                      await CloudService().signIn(
-                        email: _email.text,
-                        password: _password.text,
-                      );
-                      await _offerReplaceIfNeeded();
-                    }),
-                    child: Text("preferences.cloud.signIn".t(context)),
+                TextField(
+                  controller: _email,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [AutofillHints.email],
+                  decoration: InputDecoration(
+                    labelText: "preferences.cloud.email".t(context),
                   ),
                 ),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => _run(() async {
-                      final bool ready = await CloudService().signUp(
-                        email: _email.text,
-                        password: _password.text,
-                      );
-                      if (!ready && mounted) {
-                        ScaffoldMessenger.of(this.context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              "preferences.cloud.confirmEmail".t(this.context),
-                            ),
-                          ),
-                        );
-                      }
-                    }),
-                    child: Text("preferences.cloud.signUp".t(context)),
+                TextField(
+                  controller: _password,
+                  obscureText: true,
+                  autofillHints: const [AutofillHints.password],
+                  decoration: InputDecoration(
+                    labelText: "preferences.cloud.password".t(context),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Row(
+            spacing: 12.0,
+            children: [
+              Expanded(
+                child: FilledButton(
+                  onPressed: () => _run(
+                    () => CloudService().signIn(
+                      email: _email.text,
+                      password: _password.text,
+                    ),
+                  ),
+                  child: Text("preferences.cloud.signIn".t(context)),
+                ),
+              ),
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => _run(() async {
+                    final bool ready = await CloudService().signUp(
+                      email: _email.text,
+                      password: _password.text,
+                    );
+                    if (!ready) _toast("preferences.cloud.confirmEmail");
+                  }),
+                  child: Text("preferences.cloud.signUp".t(context)),
+                ),
+              ),
+            ],
+          ),
+          TextButton(
+            onPressed: () => _run(() async {
+              if (!_email.text.contains("@")) {
+                _toast("preferences.cloud.email");
+                return;
+              }
+              await CloudService().resetPassword(_email.text);
+              _toast("preferences.cloud.resetPassword.sent");
+            }),
+            child: Text("preferences.cloud.resetPassword".t(context)),
+          ),
+        ],
+      ),
+    ),
+  ];
+
+  void _toast(String key) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(key.t(context))));
+  }
+
+  Future<void> _changePassword() async {
+    final TextEditingController controller = TextEditingController();
+    final String? password = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text("preferences.cloud.changePassword".t(context)),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autofillHints: const [AutofillHints.newPassword],
+          decoration: InputDecoration(
+            labelText: "preferences.cloud.password".t(context),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text("general.cancel".t(context)),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, controller.text),
+            child: Text("general.save".t(context)),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (password == null || password.length < 6) return;
+    await _run(() async {
+      await CloudService().updatePassword(password);
+      _toast("preferences.cloud.changePassword.done");
+    });
+  }
+
+  /// First sign-in on a device whose cloud already has data: replace this
+  /// device's data with the cloud's, or merge both.
+  Widget _buildFirstSyncChoice(BuildContext context) => Frame(
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 8.0,
+          children: [
+            Text(
+              "preferences.cloud.existingData".t(context),
+              style: context.textTheme.titleMedium,
+            ),
+            Text("preferences.cloud.existingData.description".t(context)),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              spacing: 8.0,
+              children: [
+                TextButton(
+                  onPressed: () => _run(
+                    () => CloudService().resolveFirstSync(replaceLocal: false),
+                  ),
+                  child: Text(
+                    "preferences.cloud.existingData.merge".t(context),
+                  ),
+                ),
+                FilledButton(
+                  onPressed: () => _run(
+                    () => CloudService().resolveFirstSync(replaceLocal: true),
+                  ),
+                  child: Text(
+                    "preferences.cloud.existingData.replace".t(context),
                   ),
                 ),
               ],
@@ -201,37 +316,14 @@ class _CloudPreferencesPageState extends State<CloudPreferencesPage> {
         ),
       ),
     ),
-  ];
-
-  /// On a device that already has data, signing in to an account that also
-  /// has data would otherwise merge both. Let the user pick.
-  Future<void> _offerReplaceIfNeeded() async {
-    if (!await CloudSyncService().remoteHasData() || !mounted) return;
-
-    final bool? replace = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text("preferences.cloud.existingData".t(context)),
-        content: Text("preferences.cloud.existingData.description".t(context)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text("preferences.cloud.existingData.merge".t(context)),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text("preferences.cloud.existingData.replace".t(context)),
-          ),
-        ],
-      ),
-    );
-
-    if (replace == true) {
-      await CloudSyncService().replaceLocalWithCloud();
-    }
-  }
+  );
 
   List<Widget> _buildConnected(BuildContext context, User user) => [
+    ValueListenableBuilder<bool>(
+      valueListenable: CloudService().pendingFirstSync,
+      builder: (context, pending, _) =>
+          pending ? _buildFirstSyncChoice(context) : const SizedBox.shrink(),
+    ),
     ListHeader("preferences.cloud.account".t(context)),
     ListTile(
       leading: const Icon(Symbols.cloud_done_rounded),
@@ -244,6 +336,11 @@ class _CloudPreferencesPageState extends State<CloudPreferencesPage> {
         }),
         child: Text("preferences.cloud.signOut".t(context)),
       ),
+    ),
+    ListTile(
+      leading: const Icon(Symbols.password_rounded),
+      title: Text("preferences.cloud.changePassword".t(context)),
+      onTap: _changePassword,
     ),
     ListenableBuilder(
       listenable: Listenable.merge([

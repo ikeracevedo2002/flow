@@ -219,8 +219,13 @@ class CloudSyncService {
     final _SyncState state = await _loadState();
     state.reset();
     await state.save();
+    await start();
     await syncNow();
   }
+
+  /// Whether this device has already synced with [userId]'s cloud.
+  static Future<bool> hasSyncedBefore(String userId) =>
+      _SyncState._file(userId).exists();
 
   Future<_SyncState> _loadState() async {
     final String userId = CloudService().user.value!.id;
@@ -544,9 +549,7 @@ class _SyncState {
     try {
       final File file = _file(userId);
       if (await file.exists()) {
-        final Map<String, dynamic> json = jsonDecode(
-          await file.readAsString(),
-        );
+        final Map<String, dynamic> json = jsonDecode(await file.readAsString());
         final Map<String, dynamic> rows = Map<String, dynamic>.from(
           json["rows"] as Map,
         );
@@ -579,7 +582,9 @@ class _SyncState {
     await temp.writeAsString(
       jsonEncode({
         "cursor": cursor,
-        "rows": rows.map((key, value) => MapEntry(key, [value.rev, value.hash])),
+        "rows": rows.map(
+          (key, value) => MapEntry(key, [value.rev, value.hash]),
+        ),
       }),
     );
     await temp.rename(file.path);

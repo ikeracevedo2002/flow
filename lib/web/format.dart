@@ -12,4 +12,5 @@ String formatMoney(double amount, String currency) {
 
 String formatDay(DateTime date) => DateFormat.yMMMMEEEEd().format(date);
 
-String formatDateTime(DateTime date) => DateFormat.yMMMd().add_Hm().format(date);
+String formatDateTime(DateTime date) =>
+    DateFormat.yMMMd().add_Hm().format(date);

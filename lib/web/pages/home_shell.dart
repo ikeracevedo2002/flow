@@ -10,27 +10,28 @@ import "package:flutter/material.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
 
 class HomeShell extends StatefulWidget {
-  final CloudStore store;
+  final SupabaseClient client;
 
-  const HomeShell({super.key, required this.store});
+  const HomeShell({super.key, required this.client});
 
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
+  late final CloudStore _store = CloudStore(widget.client);
   int _index = 0;
   bool _onlyPending = false;
 
   @override
   void initState() {
     super.initState();
-    unawaited(widget.store.start());
+    unawaited(_store.start());
   }
 
   @override
   void dispose() {
-    widget.store.dispose();
+    _store.dispose();
     super.dispose();
   }
 
@@ -50,19 +51,19 @@ class _HomeShellState extends State<HomeShell> {
     ];
 
     final Widget body = ListenableBuilder(
-      listenable: widget.store,
+      listenable: _store,
       builder: (context, _) {
-        if (widget.store.loading) {
+        if (_store.loading) {
           return const Center(child: CircularProgressIndicator());
         }
         return switch (_index) {
-          0 => OverviewPage(store: widget.store, onShowPending: _showPending),
+          0 => OverviewPage(store: _store, onShowPending: _showPending),
           1 => TransactionsPage(
             key: ValueKey(_onlyPending),
-            store: widget.store,
+            store: _store,
             initiallyOnlyPending: _onlyPending,
           ),
-          _ => AutomationPage(store: widget.store),
+          _ => AutomationPage(store: _store),
         };
       },
     );
@@ -70,7 +71,7 @@ class _HomeShellState extends State<HomeShell> {
     final Widget? fab = _index == 2
         ? null
         : FloatingActionButton.extended(
-            onPressed: () => showTransactionDialog(context, widget.store),
+            onPressed: () => showTransactionDialog(context, _store),
             icon: const Icon(Icons.add_rounded),
             label: Text(S.get("newTransaction")),
           );

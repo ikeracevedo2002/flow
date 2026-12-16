@@ -201,7 +201,10 @@ class _TransactionDialogState extends State<_TransactionDialog> {
                 initialValue: _categoryUuid,
                 decoration: InputDecoration(labelText: S.get("category")),
                 items: [
-                  DropdownMenuItem(value: null, child: Text(S.get("noCategory"))),
+                  DropdownMenuItem(
+                    value: null,
+                    child: Text(S.get("noCategory")),
+                  ),
                   for (final CloudRow category in widget.store.categories)
                     DropdownMenuItem(
                       value: category.uuid,

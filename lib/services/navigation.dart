@@ -76,6 +76,9 @@ class NavigationService {
       return;
     }
 
+    // OAuth / password-reset callbacks are handled by supabase_flutter
+    if (uri.host == "login-callback") return;
+
     final String path = uri.pathSegments.join("/");
 
     if (path == "transaction/new") {
