@@ -1,0 +1,59 @@
+# Builds the Flow web companion (lib/web) and publishes it on GitHub Pages.
+#
+# Repository settings:
+#   Settings › Pages › Source: "GitHub Actions"
+#   Settings › Secrets and variables › Actions › Variables:
+#     FLOW_CLOUD_URL       https://<project>.supabase.co
+#     FLOW_CLOUD_ANON_KEY  the project's publishable (anon) key — it is public
+#                          by design; Row Level Security protects the data.
+name: Deploy web app
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main", "develop"]
+    paths:
+      - "lib/web/**"
+      - "lib/theme/**"
+      - "web/**"
+      - "pubspec.*"
+      - ".github/workflows/deploy-web.yaml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.44.x"
+          cache: true
+      - run: flutter pub get
+      - name: Build
+        run: >
+          flutter build web -t lib/web/main_web.dart --release
+          --base-href "/${{ github.event.repository.name }}/"
+          --dart-define=FLOW_CLOUD_URL=${{ vars.FLOW_CLOUD_URL }}
+          --dart-define=FLOW_CLOUD_ANON_KEY=${{ vars.FLOW_CLOUD_ANON_KEY }}
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
