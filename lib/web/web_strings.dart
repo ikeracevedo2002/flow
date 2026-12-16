@@ -133,5 +133,47 @@ class S {
     "copied": ("Copiado", "Copied"),
     "error": ("Error", "Error"),
     "none": ("Ninguna", "None"),
+    "ai.title": (
+      "IA para leer e-mails bancarios",
+      "AI for reading bank e-mails",
+    ),
+    "ai.description": (
+      "Cuando las reglas no entienden un e-mail del banco, Flow se lo pasa a un modelo de OpenCode Go con tu propia API key. Se prueba el modelo principal y, si falla, el de respaldo.",
+      "When the rules can't understand a bank e-mail, Flow passes it to an OpenCode Go model using your own API key. The primary model is tried first and, if it fails, the fallback one.",
+    ),
+    "ai.apiKey": ("API key de OpenCode Go", "OpenCode Go API key"),
+    "ai.apiKeyPlaceholder": ("Pega aquí tu API key", "Paste your API key here"),
+    "ai.noKey": (
+      "Sin key, solo se usan las reglas.",
+      "Without a key, only the rules are used.",
+    ),
+    "ai.keyStored": (
+      "Key guardada (termina en {hint}). Por seguridad no se puede volver a ver; pega otra para cambiarla.",
+      "Key saved (ends in {hint}). For security it can't be shown again; paste another one to replace it.",
+    ),
+    "ai.saveKey": ("Guardar key", "Save key"),
+    "ai.removeKey": ("Quitar key", "Remove key"),
+    "ai.getKey": ("Conseguir una key", "Get a key"),
+    "ai.keySaved": ("API key guardada", "API key saved"),
+    "ai.keyRemoved": ("API key eliminada", "API key removed"),
+    "ai.saved": ("Guardado", "Saved"),
+    "ai.error": ("Error", "Error"),
+    "ai.primaryModel": ("Modelo principal", "Primary model"),
+    "ai.fallbackModel": ("Modelo de respaldo", "Fallback model"),
+    "ai.default": ("predeterminado", "default"),
+    "ai.highReasoning": ("razonamiento alto", "high reasoning"),
+    "ai.notInCatalog": (
+      "Este modelo ya no está en OpenCode Go o no analiza imágenes; elige otro.",
+      "This model is no longer on OpenCode Go or can't read images; pick another one.",
+    ),
+    "ai.imageOnly": (
+      "Solo se muestran modelos que analizan imágenes. Se usa razonamiento alto cuando el modelo lo admite.",
+      "Only models that can analyze images are listed. High reasoning is used when the model supports it.",
+    ),
+    "ai.modelsError": (
+      "No se pudo cargar la lista de modelos de OpenCode Go.",
+      "Couldn't load the OpenCode Go model list.",
+    ),
+    "ai.retry": ("Reintentar", "Retry"),
   };
 }

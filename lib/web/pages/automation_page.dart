@@ -1,10 +1,12 @@
 import "dart:async";
 
+import "package:flow/services/cloud/ai_settings.dart";
 import "package:flow/web/cloud_store.dart";
 import "package:flow/web/format.dart";
 import "package:flow/web/web_strings.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
+import "package:flow/widgets/cloud/ai_settings_card.dart";
 
 const String _cloudUrl = String.fromEnvironment("FLOW_CLOUD_URL");
 
@@ -23,6 +25,10 @@ class _AutomationPageState extends State<AutomationPage> {
   IngestSettings? _settings;
   List<Map<String, dynamic>> _tokens = [];
   List<Map<String, dynamic>> _events = [];
+
+  late final AiSettingsRepository _ai = AiSettingsRepository(
+    widget.store.client,
+  );
 
   final TextEditingController _ruleMatch = TextEditingController();
   String? _ruleCategory;
@@ -164,6 +170,8 @@ class _AutomationPageState extends State<AutomationPage> {
               ),
             ),
           ),
+          const SizedBox(height: 24.0),
+          AiSettingsCard(repository: _ai, strings: (key) => S.get("ai.$key")),
           const SizedBox(height: 24.0),
           Text(S.get("ingestSettings"), style: theme.textTheme.titleLarge),
           const SizedBox(height: 8.0),

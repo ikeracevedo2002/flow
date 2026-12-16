@@ -16,12 +16,34 @@ import {
   jsonResponse,
   recordIgnored,
 } from "../_shared/ingest.ts";
-import { extractWithLlm, llmAvailable } from "../_shared/llm_extract.ts";
+import { extractWithLlm, type LlmConfig } from "../_shared/llm_extract.ts";
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 
 const MIN_CONFIDENCE = 0.7;
 
+/** The user's OpenCode Go key and models, or null if they saved no key. */
+async function llmConfig(
+  db: SupabaseClient,
+  userId: string,
+): Promise<LlmConfig | null> {
+  const [{ data: credentials }, { data: settings }] = await Promise.all([
+    db.from("llm_credentials").select("api_key").eq("user_id", userId)
+      .maybeSingle(),
+    db.from("ingest_settings").select("llm_model, llm_fallback_model")
+      .eq("user_id", userId).maybeSingle(),
+  ]);
+  if (!credentials?.api_key) return null;
+  return {
+    apiKey: credentials.api_key,
+    model: settings?.llm_model,
+    fallbackModel: settings?.llm_fallback_model,
+  };
+}
+
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
   if (req.method !== "POST") return jsonResponse({ error: "POST only" }, 405);
 
   const db = adminClient();
@@ -51,9 +73,9 @@ Deno.serve(async (req) => {
   let parsed = parsePaymentEmail(input);
   let parser = "rules";
 
-  if ((!parsed || parsed.confidence < MIN_CONFIDENCE) && llmAvailable()) {
+  if (!parsed || parsed.confidence < MIN_CONFIDENCE) {
     try {
-      const fromLlm = await extractWithLlm(input);
+      const fromLlm = await extractWithLlm(input, await llmConfig(db, userId));
       if (fromLlm) {
         // The model saying "not a payment" overrides weak heuristics
         parsed = fromLlm.payment;

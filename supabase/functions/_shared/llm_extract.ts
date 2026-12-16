@@ -1,19 +1,24 @@
-// Optional: when the regex heuristics aren't confident, ask an LLM on
-// OpenCode Go (https://opencode.ai/docs/go/) to read the e-mail. Only runs if
-// the OPENCODE_API_KEY secret is set on the project.
+// When the regex heuristics aren't confident, ask an LLM on OpenCode Go
+// (https://opencode.ai/docs/go/) to read the e-mail, with the user's own API
+// key and models (Flow Cloud settings; stored in llm_credentials and
+// ingest_settings).
 //
 // The primary model is tried first; if it fails (HTTP error, timeout, or an
 // answer that doesn't match the schema) the fallback model is tried. Both run
-// with high reasoning effort and must answer with JSON matching SCHEMA.
+// with high reasoning effort (when the model supports it) and must answer with
+// JSON matching SCHEMA. Only models that accept images are used.
 import type { EmailInput, ParsedPayment } from "./email_parser.ts";
 import { htmlToText } from "./email_parser.ts";
 
 const BASE_URL = "https://opencode.ai/inference/go/openai/v1";
-// "DeepSeek V4.1 Flash 1214"
-const DEFAULT_MODEL = "deepseek-v4.1-flash";
-const DEFAULT_FALLBACK_MODEL = "muse-ember-1.1";
+export const MODELS_URL = "https://opencode.ai/inference/go/v1/models";
+/** "DeepSeek V4.1 Flash 1214" */
+export const DEFAULT_MODEL = "deepseek-v4.1-flash";
+/** "Muse Ember 1.1" */
+export const DEFAULT_FALLBACK_MODEL = "muse-ember-1.1";
 const REASONING_EFFORT = "high";
 const TIMEOUT_MS = 60_000;
+const CATALOG_TTL_MS = 60 * 60 * 1000;
 
 const SYSTEM_PROMPT =
   "You extract a single payment from a bank or card notification e-mail for a personal finance app. " +
@@ -63,12 +68,18 @@ export interface LlmResult {
   model: string;
 }
 
-function env(name: string): string | undefined {
-  return Deno.env.get(name)?.trim() || undefined;
+/** A user's AI settings. Empty models mean the defaults. */
+export interface LlmConfig {
+  apiKey: string;
+  model?: string | null;
+  fallbackModel?: string | null;
 }
 
-export function llmAvailable(): boolean {
-  return Boolean(env("OPENCODE_API_KEY"));
+/** What Flow needs to know about a model of the OpenCode Go catalog. */
+export interface ModelInfo {
+  id: string;
+  api: "chat" | "responses";
+  efforts: string[];
 }
 
 /**
@@ -127,18 +138,80 @@ export function toParsedPayment(
 }
 
 /**
- * OpenCode Go serves each model on its native API: DeepSeek on Chat
- * Completions, Muse/GPT on Responses (see https://opencode.ai/inference/go/v1/models).
+ * Reads one entry of the OpenCode Go models list. Returns null unless it is a
+ * chat model that accepts images.
  */
-export function apiFor(model: string): "chat" | "responses" {
-  return /^(muse-|gpt-)/.test(model) ? "responses" : "chat";
+// deno-lint-ignore no-explicit-any
+export function toModelInfo(raw: any): ModelInfo | null {
+  const inputs: unknown = raw?.modalities?.input;
+  const acceptsImages = Array.isArray(inputs) &&
+    inputs.some((m) => typeof m === "string" && m.startsWith("image/"));
+  if (typeof raw?.id !== "string" || raw.type !== "chat" || !acceptsImages) {
+    return null;
+  }
+  // Every text model also works on Chat Completions (OpenCode translates), so
+  // Responses is used only for models that are native to it.
+  const apis = Object.keys(raw.api ?? {});
+  const api = apis.includes("responses") && !apis.includes("chat-completions")
+    ? "responses"
+    : "chat";
+  const efforts = raw.capabilities?.reasoning?.effort;
+  return {
+    id: raw.id,
+    api,
+    efforts: Array.isArray(efforts) ? efforts.map(String) : [],
+  };
 }
 
-function requestBody(model: string, userContent: string) {
-  if (apiFor(model) === "responses") {
+// Used when the catalog can't be fetched: the defaults, known to read images.
+const KNOWN_MODELS: ModelInfo[] = [
+  { id: DEFAULT_MODEL, api: "chat", efforts: ["low", "high", "max"] },
+  {
+    id: DEFAULT_FALLBACK_MODEL,
+    api: "responses",
+    efforts: ["minimal", "low", "medium", "high", "xhigh", "max"],
+  },
+];
+
+let catalogCache: { at: number; models: Map<string, ModelInfo> } | null = null;
+
+/** Image-capable models of OpenCode Go, cached for an hour. */
+export async function loadCatalog(): Promise<Map<string, ModelInfo>> {
+  if (catalogCache && Date.now() - catalogCache.at < CATALOG_TTL_MS) {
+    return catalogCache.models;
+  }
+  try {
+    const res = await fetch(MODELS_URL, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const models = new Map<string, ModelInfo>();
+    for (const raw of data?.data ?? []) {
+      const info = toModelInfo(raw);
+      if (info) models.set(info.id, info);
+    }
+    catalogCache = { at: Date.now(), models };
+    return models;
+  } catch (e) {
+    console.warn("Couldn't load the OpenCode Go catalog, using defaults", e);
+    return new Map(KNOWN_MODELS.map((m) => [m.id, m]));
+  }
+}
+
+/** For tests. */
+export function clearCatalogCache(): void {
+  catalogCache = null;
+}
+
+function requestBody(model: ModelInfo, userContent: string) {
+  const effort = model.efforts.includes(REASONING_EFFORT)
+    ? REASONING_EFFORT
+    : undefined;
+  if (model.api === "responses") {
     return {
-      model,
-      reasoning: { effort: REASONING_EFFORT },
+      model: model.id,
+      ...(effort ? { reasoning: { effort } } : {}),
       max_output_tokens: 16000,
       text: {
         format: {
@@ -153,8 +226,8 @@ function requestBody(model: string, userContent: string) {
     };
   }
   return {
-    model,
-    reasoning_effort: REASONING_EFFORT,
+    model: model.id,
+    ...(effort ? { reasoning_effort: effort } : {}),
     max_tokens: 16000,
     response_format: {
       type: "json_schema",
@@ -168,11 +241,11 @@ function requestBody(model: string, userContent: string) {
 }
 
 // deno-lint-ignore no-explicit-any
-function answerText(model: string, data: any): string {
-  if (apiFor(model) === "responses") {
+function answerText(model: ModelInfo, data: any): string {
+  if (model.api === "responses") {
     if (data?.status === "incomplete") {
       throw new Error(
-        `${model}: answer incomplete (${data?.incomplete_details?.reason})`,
+        `${model.id}: answer incomplete (${data?.incomplete_details?.reason})`,
       );
     }
     if (typeof data?.output_text === "string") return data.output_text;
@@ -189,17 +262,17 @@ function answerText(model: string, data: any): string {
   }
   const choice = data?.choices?.[0];
   if (choice?.finish_reason === "length") {
-    throw new Error(`${model}: answer cut off (max_tokens)`);
+    throw new Error(`${model.id}: answer cut off (max_tokens)`);
   }
   return String(choice?.message?.content ?? "");
 }
 
 async function askModel(
-  model: string,
+  model: ModelInfo,
   apiKey: string,
   userContent: string,
 ): Promise<LlmPayment> {
-  const path = apiFor(model) === "responses" ? "responses" : "chat/completions";
+  const path = model.api === "responses" ? "responses" : "chat/completions";
   const res = await fetch(`${BASE_URL}/${path}`, {
     method: "POST",
     headers: {
@@ -212,44 +285,52 @@ async function askModel(
 
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 300);
-    throw new Error(`${model}: HTTP ${res.status} ${detail}`);
+    throw new Error(`${model.id}: HTTP ${res.status} ${detail}`);
   }
 
   const answer = parseLlmAnswer(answerText(model, await res.json()));
-  if (!answer) throw new Error(`${model}: answer doesn't match the schema`);
+  if (!answer) throw new Error(`${model.id}: answer doesn't match the schema`);
   return answer;
 }
 
 /**
- * Reads the e-mail with the primary model, then the fallback one. Returns null
- * if no key is configured; throws if every model failed.
+ * Reads the e-mail with the user's primary model, then the fallback one.
+ * Returns null without an API key; throws if every model failed.
  */
 export async function extractWithLlm(
   email: EmailInput,
+  config: LlmConfig | null,
 ): Promise<LlmResult | null> {
-  const apiKey = env("OPENCODE_API_KEY");
+  const apiKey = config?.apiKey?.trim();
   if (!apiKey) return null;
 
   const body = (email.text?.trim() || htmlToText(email.html ?? "")).slice(
     0,
     20000,
   );
-  const userContent =
-    `From: ${email.from ?? ""}\nSubject: ${email.subject ?? ""}\n\n${body}`;
+  const userContent = `From: ${email.from ?? ""}\nSubject: ${
+    email.subject ?? ""
+  }\n\n${body}`;
 
-  const models = [
-    env("FLOW_LLM_MODEL") ?? DEFAULT_MODEL,
-    env("FLOW_LLM_FALLBACK_MODEL") ?? DEFAULT_FALLBACK_MODEL,
+  const ids = [
+    config?.model?.trim() || DEFAULT_MODEL,
+    config?.fallbackModel?.trim() || DEFAULT_FALLBACK_MODEL,
   ].filter((m, i, all) => all.indexOf(m) === i);
+  const catalog = await loadCatalog();
 
   const errors: string[] = [];
-  for (const model of models) {
+  for (const id of ids) {
+    const model = catalog.get(id);
+    if (!model) {
+      errors.push(`${id}: not an image-capable OpenCode Go model`);
+      continue;
+    }
     try {
       const answer = await askModel(model, apiKey, userContent);
-      return { payment: toParsedPayment(answer, email, body), model };
+      return { payment: toParsedPayment(answer, email, body), model: id };
     } catch (e) {
       errors.push(e instanceof Error ? e.message : String(e));
-      console.warn(`LLM extraction with ${model} failed`, e);
+      console.warn(`LLM extraction with ${id} failed`, e);
     }
   }
   throw new Error(`All models failed: ${errors.join(" | ")}`);

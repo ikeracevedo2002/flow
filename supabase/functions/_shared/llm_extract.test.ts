@@ -3,17 +3,18 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
-import { extractWithLlm, parseLlmAnswer } from "./llm_extract.ts";
-
-const vars: Record<string, string> = {};
-(globalThis as Record<string, unknown>).Deno = {
-  env: { get: (name: string) => vars[name] },
-};
+import {
+  clearCatalogCache,
+  extractWithLlm,
+  MODELS_URL,
+  parseLlmAnswer,
+  toModelInfo,
+} from "./llm_extract.ts";
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = realFetch;
-  for (const k of Object.keys(vars)) delete vars[k];
+  clearCatalogCache();
 });
 
 const email = {
@@ -31,6 +32,60 @@ const goodAnswer = JSON.stringify({
   card_last4: "****1234",
   type: "expense",
 });
+
+const config = { apiKey: "k" };
+
+// A slice of https://opencode.ai/inference/go/v1/models
+const catalog = {
+  data: [
+    {
+      id: "deepseek-v4.1-flash",
+      type: "chat",
+      modalities: { input: ["text", "image/png"], output: ["text"] },
+      capabilities: { reasoning: { effort: ["low", "high", "max"] } },
+      api: { "chat-completions": {} },
+    },
+    {
+      id: "muse-ember-1.1",
+      type: "chat",
+      modalities: { input: ["text", "image/png"], output: ["text"] },
+      capabilities: { reasoning: { effort: ["low", "high"] } },
+      api: { responses: {} },
+    },
+    {
+      id: "text-only",
+      type: "chat",
+      modalities: { input: ["text"], output: ["text"] },
+      api: { "chat-completions": {} },
+    },
+  ],
+};
+
+function responsesReply(text: string): Response {
+  return new Response(JSON.stringify({
+    status: "completed",
+    output: [
+      { type: "reasoning", summary: [] },
+      { type: "message", content: [{ type: "output_text", text }] },
+    ],
+  }));
+}
+
+/** Serves the catalog, and the model answers through [answer]. */
+function mockFetch(
+  answer: (url: string, body: Record<string, unknown>) => Response,
+) {
+  const calls: { url: string; body: Record<string, unknown> }[] = [];
+  globalThis.fetch = ((url: string, init?: RequestInit) => {
+    if (url === MODELS_URL) {
+      return Promise.resolve(new Response(JSON.stringify(catalog)));
+    }
+    const body = JSON.parse(String(init?.body));
+    calls.push({ url, body });
+    return Promise.resolve(answer(url, body));
+  }) as typeof fetch;
+  return calls;
+}
 
 function reply(content: string, status = 200): Response {
   return new Response(
@@ -54,52 +109,44 @@ test("parseLlmAnswer validates and normalizes", () => {
   assert.equal(parseLlmAnswer('{"is_payment":true,"amount":"12"}'), null);
 });
 
-test("returns null without OPENCODE_API_KEY", async () => {
-  assert.equal(await extractWithLlm(email), null);
+test("toModelInfo keeps only image-capable chat models", () => {
+  assert.deepEqual(toModelInfo(catalog.data[1]), {
+    id: "muse-ember-1.1",
+    api: "responses",
+    efforts: ["low", "high"],
+  });
+  assert.equal(toModelInfo(catalog.data[2]), null);
+});
+
+test("returns null without an API key", async () => {
+  assert.equal(await extractWithLlm(email, null), null);
+  assert.equal(await extractWithLlm(email, { apiKey: " " }), null);
 });
 
 test("uses the primary model with high reasoning and a JSON schema", async () => {
-  vars.OPENCODE_API_KEY = "k";
-  const bodies: Record<string, unknown>[] = [];
-  globalThis.fetch = (async (_url: string, init: RequestInit) => {
-    bodies.push(JSON.parse(String(init.body)));
-    return reply(goodAnswer);
-  }) as typeof fetch;
+  const calls = mockFetch(() => reply(goodAnswer));
 
-  const out = await extractWithLlm(email);
+  const out = await extractWithLlm(email, config);
   assert.equal(out?.model, "deepseek-v4.1-flash");
   assert.equal(out?.payment?.amount, 12.5);
   assert.equal(out?.payment?.cardLast4, "1234");
-  assert.equal(bodies.length, 1);
-  assert.equal(bodies[0].reasoning_effort, "high");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.reasoning_effort, "high");
   assert.equal(
-    (bodies[0].response_format as { type: string }).type,
+    (calls[0].body.response_format as { type: string }).type,
     "json_schema",
   );
 });
 
 test("falls back to Muse Ember on the Responses API", async () => {
-  vars.OPENCODE_API_KEY = "k";
-  const calls: { url: string; body: Record<string, unknown> }[] = [];
-  globalThis.fetch = (async (url: string, init: RequestInit) => {
-    const body = JSON.parse(String(init.body));
-    calls.push({ url, body });
+  const calls = mockFetch((_url, body) => {
     if (body.model === "deepseek-v4.1-flash") {
       return reply("I think it's a payment", 200);
     }
-    return new Response(JSON.stringify({
-      status: "completed",
-      output: [
-        { type: "reasoning", summary: [] },
-        {
-          type: "message",
-          content: [{ type: "output_text", text: goodAnswer }],
-        },
-      ],
-    }));
-  }) as typeof fetch;
+    return responsesReply(goodAnswer);
+  });
 
-  const out = await extractWithLlm(email);
+  const out = await extractWithLlm(email, config);
   assert.deepEqual(calls.map((c) => c.body.model), [
     "deepseek-v4.1-flash",
     "muse-ember-1.1",
@@ -114,13 +161,23 @@ test("falls back to Muse Ember on the Responses API", async () => {
   assert.equal(out?.model, "muse-ember-1.1");
   assert.equal(out?.payment?.merchant, "MERCADONA");
 
-  globalThis.fetch = (async () => reply("", 500)) as typeof fetch;
-  await assert.rejects(extractWithLlm(email), /All models failed/);
+  mockFetch(() => reply("", 500));
+  await assert.rejects(extractWithLlm(email, config), /All models failed/);
+});
+
+test("uses the user's models and skips ones that can't read images", async () => {
+  const calls = mockFetch(() => responsesReply(goodAnswer));
+  const out = await extractWithLlm(email, {
+    apiKey: "k",
+    model: "text-only",
+    fallbackModel: "muse-ember-1.1",
+  });
+  assert.deepEqual(calls.map((c) => c.body.model), ["muse-ember-1.1"]);
+  assert.equal(out?.model, "muse-ember-1.1");
 });
 
 test("not a payment gives a null payment", async () => {
-  vars.OPENCODE_API_KEY = "k";
-  globalThis.fetch = (async () =>
+  mockFetch(() =>
     reply(JSON.stringify({
       is_payment: false,
       amount: 0,
@@ -128,7 +185,8 @@ test("not a payment gives a null payment", async () => {
       merchant: "",
       card_last4: "",
       type: "expense",
-    }))) as typeof fetch;
-  const out = await extractWithLlm(email);
+    }))
+  );
+  const out = await extractWithLlm(email, config);
   assert.equal(out?.payment, null);
 });

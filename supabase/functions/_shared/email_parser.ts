@@ -114,7 +114,7 @@ export function parseLocalizedNumber(raw: string): number | null {
     // "1,234" (thousands) vs "12,34" (decimal)
     value = decimals === 3 && value.indexOf(",") === lastComma
       ? value.replace(",", "")
-      : value.replace(/,/g, (m, offset) => (offset === lastComma ? "." : ""));
+      : value.replace(/,/g, (_m, offset) => (offset === lastComma ? "." : ""));
   } else if (lastDot > -1) {
     const decimals = value.length - lastDot - 1;
     const dotCount = value.split(".").length - 1;

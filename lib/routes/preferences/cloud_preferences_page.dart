@@ -2,9 +2,11 @@ import "dart:async";
 import "dart:io";
 
 import "package:flow/l10n/flow_localizations.dart";
+import "package:flow/services/cloud/ai_settings.dart";
 import "package:flow/services/cloud/cloud_service.dart";
 import "package:flow/services/cloud/cloud_sync_service.dart";
 import "package:flow/theme/helpers.dart";
+import "package:flow/widgets/cloud/ai_settings_card.dart";
 import "package:flow/widgets/general/frame.dart";
 import "package:flow/widgets/general/info_text.dart";
 import "package:flow/widgets/general/list_header.dart";
@@ -32,6 +34,9 @@ class _CloudPreferencesPageState extends State<CloudPreferencesPage> {
 
   bool _busy = false;
   bool _applePayCloud = false;
+  late final AiSettingsRepository _ai = AiSettingsRepository(
+    CloudService().client,
+  );
 
   @override
   void initState() {
@@ -432,6 +437,15 @@ class _CloudPreferencesPageState extends State<CloudPreferencesPage> {
           ),
         );
       }),
+    ),
+    const SizedBox(height: 24.0),
+    ListHeader("preferences.cloud.ai".t(context)),
+    Frame(
+      child: AiSettingsCard(
+        key: ValueKey(user.id),
+        repository: _ai,
+        strings: (key) => "preferences.cloud.ai.$key".t(context),
+      ),
     ),
   ];
 }
