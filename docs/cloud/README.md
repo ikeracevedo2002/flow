@@ -42,7 +42,7 @@ La web no puede usar ObjectBox (no funciona en navegadores), así que lee y escr
    ```
 
    ```bash
-   supabase db push
+   supabase db push --remote
    ```
 
    ```bash
