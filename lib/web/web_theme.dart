@@ -1,6 +1,7 @@
 import "package:flow/theme/flow_color_scheme.dart";
 import "package:flow/theme/text_theme.dart";
 import "package:flutter/material.dart";
+import "package:shared_preferences/shared_preferences.dart";
 
 /// Flow's default light/dark palettes, rebuilt here because the app's theme
 /// registry transitively depends on native-only code (ObjectBox).
@@ -72,4 +73,25 @@ ThemeData buildWebTheme({required bool dark}) {
 extension WebFlowColors on BuildContext {
   FlowCustomColors get flowColors =>
       Theme.of(this).extension<FlowCustomColors>()!;
+}
+
+/// The theme the user picked on the web (system, light or dark), kept in the
+/// browser's storage.
+final ValueNotifier<ThemeMode> webThemeMode = ValueNotifier(ThemeMode.system);
+
+const String _themeModeKey = "flow.web.themeMode";
+
+Future<void> loadWebThemeMode() async {
+  final String? saved = (await SharedPreferences.getInstance()).getString(
+    _themeModeKey,
+  );
+  webThemeMode.value = ThemeMode.values.asNameMap()[saved] ?? ThemeMode.system;
+}
+
+Future<void> setWebThemeMode(ThemeMode mode) async {
+  webThemeMode.value = mode;
+  await (await SharedPreferences.getInstance()).setString(
+    _themeModeKey,
+    mode.name,
+  );
 }

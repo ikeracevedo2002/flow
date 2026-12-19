@@ -191,19 +191,29 @@ class CloudStore extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
-  Future<void> save(String type, String uuid, Map<String, dynamic> data) async {
-    final CloudRow? existing = _rows["$type/$uuid"];
+  Future<void> save(String type, String uuid, Map<String, dynamic> data) =>
+      saveAll(type, {uuid: data});
+
+  /// Saves several entities of [type] in one `push_changes` call. Entities
+  /// that changed elsewhere in the meantime aren't saved: the store reloads
+  /// and [ConflictException] is thrown after the others are stored.
+  Future<void> saveAll(
+    String type,
+    Map<String, Map<String, dynamic>> dataByUuid,
+  ) async {
+    if (dataByUuid.isEmpty) return;
     final dynamic result = await client.rpc(
       "push_changes",
       params: {
         "changes": [
-          {
-            "entity_type": type,
-            "uuid": uuid,
-            "data": data,
-            "deleted": false,
-            "base_rev": existing?.rev,
-          },
+          for (final MapEntry(key: uuid, value: data) in dataByUuid.entries)
+            {
+              "entity_type": type,
+              "uuid": uuid,
+              "data": data,
+              "deleted": false,
+              "base_rev": _rows["$type/$uuid"]?.rev,
+            },
         ],
         "writer": "web",
       },
@@ -212,18 +222,41 @@ class CloudStore extends ChangeNotifier {
     final Map<String, dynamic> response = Map<String, dynamic>.from(
       result as Map,
     );
+    for (final Object? applied in response["applied"] as List) {
+      final Map change = applied! as Map;
+      final String uuid = change["uuid"] as String;
+      _rows["$type/$uuid"] = CloudRow(
+        type: type,
+        uuid: uuid,
+        data: dataByUuid[uuid]!,
+        rev: (change["rev"] as num).toInt(),
+        deleted: false,
+      );
+    }
+    notifyListeners();
     if ((response["conflicts"] as List).isNotEmpty) {
       await refresh();
       throw const ConflictException();
     }
-    final Map applied = (response["applied"] as List).first as Map;
-    _rows["$type/$uuid"] = CloudRow(
-      type: type,
-      uuid: uuid,
-      data: data,
-      rev: (applied["rev"] as num).toInt(),
-      deleted: false,
-    );
+  }
+
+  /// Applies [update] to the stored JSON of each transaction, in one call.
+  Future<void> updateTransactions(
+    Iterable<String> uuids,
+    Map<String, dynamic> Function(Map<String, dynamic> data) update,
+  ) => saveAll("transaction", {
+    for (final String uuid in uuids)
+      if (row("transaction", uuid) case final CloudRow tx)
+        uuid: update({...tx.data}),
+  });
+
+  /// Loads rows without a server, for previews and tests.
+  @visibleForTesting
+  void debugLoad(Iterable<CloudRow> rows) {
+    for (final CloudRow row in rows) {
+      _rows[row.key] = row;
+    }
+    loading = false;
     notifyListeners();
   }
 

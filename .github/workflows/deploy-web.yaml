@@ -40,7 +40,7 @@ jobs:
       - run: flutter pub get
       - name: Build
         run: >
-          flutter build web -t lib/web/main_web.dart --release
+          flutter build web -t lib/web/main_web.dart --release --no-tree-shake-icons
           --base-href "/${{ github.event.repository.name }}/"
           --dart-define=FLOW_CLOUD_URL=${{ vars.FLOW_CLOUD_URL }}
           --dart-define=FLOW_CLOUD_ANON_KEY=${{ vars.FLOW_CLOUD_ANON_KEY }}

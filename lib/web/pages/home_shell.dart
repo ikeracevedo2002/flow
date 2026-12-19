@@ -2,6 +2,7 @@ import "dart:async";
 
 import "package:flow/services/cloud/receipt_scanner.dart";
 import "package:flow/web/cloud_store.dart";
+import "package:flow/web/desktop/desktop_shell.dart";
 import "package:flow/web/pages/automation_page.dart";
 import "package:flow/web/pages/overview_page.dart";
 import "package:flow/web/pages/transaction_dialog.dart";
@@ -44,7 +45,11 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final bool wide = MediaQuery.sizeOf(context).width >= 840;
+    final double width = MediaQuery.sizeOf(context).width;
+    if (width >= 1000.0) {
+      return DesktopShell(client: widget.client, store: _store);
+    }
+    final bool wide = width >= 720;
 
     final List<(IconData, String)> destinations = [
       (Icons.dashboard_rounded, S.get("overview")),

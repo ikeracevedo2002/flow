@@ -1,42 +1,73 @@
 import "package:flow/web/cloud_store.dart";
 import "package:flow/web/format.dart";
 import "package:flow/web/web_strings.dart";
+import "package:flow/web/widgets/entity_avatar.dart";
 import "package:flutter/material.dart";
+import "package:flutter/services.dart";
+
+/// Whether [existing] can be edited on the web; explains why not otherwise.
+bool canEditTransaction(
+  BuildContext context,
+  CloudStore store,
+  CloudRow? existing,
+) {
+  final String? problem = existing?.isTransfer == true
+      ? S.get("transferReadOnly")
+      : store.activeAccounts.isEmpty
+      ? S.get("noAccounts")
+      : null;
+  if (problem == null) return true;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
+  return false;
+}
 
 Future<void> showTransactionDialog(
   BuildContext context,
   CloudStore store, {
   CloudRow? existing,
 }) async {
-  if (existing?.isTransfer == true) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(S.get("transferReadOnly"))));
-    return;
-  }
-  if (store.activeAccounts.isEmpty) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(S.get("noAccounts"))));
-    return;
-  }
+  if (!canEditTransaction(context, store, existing)) return;
   await showDialog<void>(
     context: context,
-    builder: (context) => _TransactionDialog(store: store, existing: existing),
+    builder: (context) => Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480.0),
+        child: Padding(
+          padding: const EdgeInsets.all(24.0),
+          child: TransactionEditor(
+            store: store,
+            existing: existing,
+            onDone: () => Navigator.pop(context),
+          ),
+        ),
+      ),
+    ),
   );
 }
 
-class _TransactionDialog extends StatefulWidget {
+/// The form to create or edit a transaction, with its title and buttons.
+///
+/// Used in a dialog (phone layout, new transactions) and in the side panel
+/// of the desktop transactions table. Ctrl/⌘ + Enter saves.
+class TransactionEditor extends StatefulWidget {
   final CloudStore store;
   final CloudRow? existing;
 
-  const _TransactionDialog({required this.store, this.existing});
+  /// Called after saving or deleting, and on cancel.
+  final VoidCallback onDone;
+
+  const TransactionEditor({
+    super.key,
+    required this.store,
+    required this.onDone,
+    this.existing,
+  });
 
   @override
-  State<_TransactionDialog> createState() => _TransactionDialogState();
+  State<TransactionEditor> createState() => _TransactionEditorState();
 }
 
-class _TransactionDialogState extends State<_TransactionDialog> {
+class _TransactionEditorState extends State<TransactionEditor> {
   late final TextEditingController _title = TextEditingController(
     text: widget.existing?.title,
   );
@@ -106,20 +137,21 @@ class _TransactionDialogState extends State<_TransactionDialog> {
     });
     try {
       await action();
-      if (mounted) Navigator.pop(context);
+      if (mounted) widget.onDone();
     } on ConflictException {
-      setState(() => _error = S.get("conflict"));
+      if (mounted) setState(() => _error = S.get("conflict"));
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   void _save() {
+    if (_busy) return;
     final double? amount = _parsedAmount;
     if (amount == null || amount == 0) {
-      setState(() => _error = S.get("amount"));
+      setState(() => _error = S.get("invalidAmount"));
       return;
     }
     _run(
@@ -138,131 +170,179 @@ class _TransactionDialogState extends State<_TransactionDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final List<CloudRow> accounts = widget.store.accounts
+    final ThemeData theme = Theme.of(context);
+    final CloudStore store = widget.store;
+    final List<CloudRow> accounts = store.accounts
         .where((a) => !a.flag("archived") || a.uuid == _accountUuid)
         .toList();
 
-    return AlertDialog(
-      title: Text(
-        S.get(widget.existing == null ? "newTransaction" : "editTransaction"),
-      ),
-      content: SizedBox(
-        width: 420.0,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 12.0,
-            children: [
-              SegmentedButton<bool>(
-                segments: [
-                  ButtonSegment(value: true, label: Text(S.get("expense"))),
-                  ButtonSegment(value: false, label: Text(S.get("income"))),
-                ],
-                selected: {_isExpense},
-                onSelectionChanged: (value) =>
-                    setState(() => _isExpense = value.first),
-              ),
-              TextField(
-                controller: _amount,
-                autofocus: widget.existing == null,
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                decoration: InputDecoration(
-                  labelText: S.get("amount"),
-                  suffixText: widget.store
-                      .row("account", _accountUuid)
-                      ?.str("currency"),
-                ),
-              ),
-              TextField(
-                controller: _title,
-                maxLength: 256,
-                decoration: InputDecoration(labelText: S.get("title")),
-              ),
-              DropdownButtonFormField<String>(
-                initialValue: _accountUuid,
-                decoration: InputDecoration(labelText: S.get("account")),
-                items: [
-                  for (final CloudRow account in accounts)
-                    DropdownMenuItem(
-                      value: account.uuid,
-                      child: Text(
-                        "${account.str("name")} (${account.str("currency")})",
-                      ),
-                    ),
-                ],
-                // Like the app, the currency can't change on an existing one
-                onChanged: widget.existing != null
-                    ? null
-                    : (value) => setState(() => _accountUuid = value!),
-              ),
-              DropdownButtonFormField<String?>(
-                initialValue: _categoryUuid,
-                decoration: InputDecoration(labelText: S.get("category")),
-                items: [
-                  DropdownMenuItem(
-                    value: null,
-                    child: Text(S.get("noCategory")),
-                  ),
-                  for (final CloudRow category in widget.store.categories)
-                    DropdownMenuItem(
-                      value: category.uuid,
-                      child: Text(category.str("name") ?? ""),
-                    ),
-                ],
-                onChanged: (value) => setState(() => _categoryUuid = value),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.event_rounded),
-                title: Text(S.get("date")),
-                subtitle: Text(formatDateTime(_date)),
-                onTap: _pickDate,
-              ),
-              TextField(
-                controller: _notes,
-                minLines: 2,
-                maxLines: 6,
-                decoration: InputDecoration(labelText: S.get("notes")),
-              ),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _pending,
-                title: Text(S.get("pending")),
-                onChanged: (value) => setState(() => _pending = value!),
-              ),
-              if (_error != null)
-                Text(
-                  _error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-            ],
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.enter, control: true): _save,
+        const SingleActivator(LogicalKeyboardKey.enter, meta: true): _save,
+      },
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 14.0,
+        children: [
+          Text(
+            S.get(
+              widget.existing == null ? "newTransaction" : "editTransaction",
+            ),
+            style: theme.textTheme.titleLarge,
           ),
-        ),
-      ),
-      actions: [
-        if (widget.existing != null)
-          TextButton(
-            onPressed: _busy
-                ? null
-                : () => _run(
-                    () => widget.store.deleteTransaction(widget.existing!.uuid),
-                  ),
-            child: Text(
-              S.get("delete"),
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+          SegmentedButton<bool>(
+            segments: [
+              ButtonSegment(
+                value: true,
+                icon: const Icon(Icons.south_east_rounded),
+                label: Text(S.get("expense")),
+              ),
+              ButtonSegment(
+                value: false,
+                icon: const Icon(Icons.north_east_rounded),
+                label: Text(S.get("income")),
+              ),
+            ],
+            selected: {_isExpense},
+            onSelectionChanged: (value) =>
+                setState(() => _isExpense = value.first),
+          ),
+          TextField(
+            controller: _amount,
+            autofocus: widget.existing == null,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            style: theme.textTheme.headlineSmall,
+            onSubmitted: (_) => _save(),
+            decoration: InputDecoration(
+              labelText: S.get("amount"),
+              suffixText: store.row("account", _accountUuid)?.str("currency"),
             ),
           ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(S.get("cancel")),
-        ),
-        FilledButton(
-          onPressed: _busy ? null : _save,
-          child: Text(S.get("save")),
-        ),
-      ],
+          TextField(
+            controller: _title,
+            maxLength: 256,
+            onSubmitted: (_) => _save(),
+            decoration: InputDecoration(
+              labelText: S.get("title"),
+              counterText: "",
+            ),
+          ),
+          DropdownButtonFormField<String>(
+            initialValue: _accountUuid,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: S.get("account")),
+            items: [
+              for (final CloudRow account in accounts)
+                DropdownMenuItem(
+                  value: account.uuid,
+                  child: _EntityLabel(
+                    row: account,
+                    label:
+                        "${account.str("name")} (${account.str("currency")})",
+                  ),
+                ),
+            ],
+            // Like the app, the currency can't change on an existing one
+            onChanged: widget.existing != null
+                ? null
+                : (value) => setState(() => _accountUuid = value!),
+          ),
+          DropdownButtonFormField<String?>(
+            initialValue: _categoryUuid,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: S.get("category")),
+            items: [
+              DropdownMenuItem(
+                value: null,
+                child: _EntityLabel(row: null, label: S.get("noCategory")),
+              ),
+              for (final CloudRow category in store.categories)
+                DropdownMenuItem(
+                  value: category.uuid,
+                  child: _EntityLabel(
+                    row: category,
+                    label: category.str("name") ?? "",
+                  ),
+                ),
+            ],
+            onChanged: (value) => setState(() => _categoryUuid = value),
+          ),
+          InkWell(
+            borderRadius: BorderRadius.circular(4.0),
+            onTap: _pickDate,
+            child: InputDecorator(
+              decoration: InputDecoration(
+                labelText: S.get("date"),
+                suffixIcon: const Icon(Icons.event_rounded),
+              ),
+              child: Text(formatDateTime(_date)),
+            ),
+          ),
+          TextField(
+            controller: _notes,
+            minLines: 2,
+            maxLines: 6,
+            decoration: InputDecoration(labelText: S.get("notes")),
+          ),
+          CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            value: _pending,
+            title: Text(S.get("pending")),
+            subtitle: Text(S.get("pendingHint")),
+            onChanged: (value) => setState(() => _pending = value!),
+          ),
+          if (_error != null)
+            Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
+          Row(
+            spacing: 8.0,
+            children: [
+              if (widget.existing != null)
+                IconButton(
+                  tooltip: S.get("delete"),
+                  onPressed: _busy
+                      ? null
+                      : () => _run(
+                          () => store.deleteTransaction(widget.existing!.uuid),
+                        ),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  color: theme.colorScheme.error,
+                ),
+              const Spacer(),
+              TextButton(
+                onPressed: widget.onDone,
+                child: Text(S.get("cancel")),
+              ),
+              Tooltip(
+                message: "Ctrl + Enter",
+                child: FilledButton(
+                  onPressed: _busy ? null : _save,
+                  child: Text(S.get("save")),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
+}
+
+class _EntityLabel extends StatelessWidget {
+  final CloudRow? row;
+  final String label;
+
+  const _EntityLabel({required this.row, required this.label});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 10.0,
+    children: [
+      EntityAvatar(row: row, size: 24.0),
+      Flexible(child: Text(label, overflow: TextOverflow.ellipsis)),
+    ],
+  );
 }

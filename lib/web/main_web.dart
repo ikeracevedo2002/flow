@@ -9,6 +9,7 @@
 // its offline-first database and syncs with the same cloud.
 import "dart:async";
 
+import "package:flow/web/format.dart";
 import "package:flow/web/pages/home_shell.dart";
 import "package:flow/web/pages/login_page.dart";
 import "package:flow/web/web_theme.dart";
@@ -28,6 +29,8 @@ Future<void> main() async {
   }
 
   await Supabase.initialize(url: _url, publishableKey: _anonKey);
+  await loadWebThemeMode();
+  await initWebLocale();
   runApp(const FlowWebApp());
 }
 
@@ -61,9 +64,15 @@ class _FlowWebAppState extends State<FlowWebApp> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+    valueListenable: webThemeMode,
+    builder: (context, mode, _) => _buildApp(mode),
+  );
+
+  Widget _buildApp(ThemeMode mode) {
     return MaterialApp(
       title: "Flow",
+      themeMode: mode,
       debugShowCheckedModeBanner: false,
       theme: buildWebTheme(dark: false),
       darkTheme: buildWebTheme(dark: true),
