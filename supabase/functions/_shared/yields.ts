@@ -135,37 +135,48 @@ export async function ingestRateEmail(
   if (!matchers.some((m) => m.keywords.length)) return null;
 
   const text = email.text?.trim() ? email.text : htmlToText(email.html ?? "");
-  const change = parseRateEmail(
+  const changes = parseRateEmail(
     { from: email.from, subject: email.subject, text },
     matchers,
   );
-  if (!change) return null;
+  if (changes.length === 0) return null;
 
   const received = new Date(email.date ?? Date.now());
   const effectiveFrom =
     (Number.isNaN(received.getTime()) ? new Date() : received)
       .toISOString().slice(0, 10);
-  const previous = (await loadYields(db, userId))
-    .find((y) => y.accountUuid === change.accountUuid)?.annualRate ?? null;
-  await saveYield(db, userId, change.accountUuid, {
-    annualRate: change.annualRate,
-    effectiveFrom,
-    source: "email",
-    note: change.excerpt,
-  });
-
-  const { data: account } = await db.from("sync_entities")
-    .select("data")
+  const before = await loadYields(db, userId);
+  const { data: accounts } = await db.from("sync_entities")
+    .select("uuid, data")
     .eq("user_id", userId)
     .eq("entity_type", "account")
-    .eq("uuid", change.accountUuid)
-    .maybeSingle();
-  const name = (account?.data as { name?: string } | null)?.name ?? "";
-  const summary = previous === null || previous === change.annualRate
-    ? `Tasa de ${name}: ${formatRate(change.annualRate)}`
-    : `Tasa de ${name}: ${formatRate(previous)} → ${
-      formatRate(change.annualRate)
-    }`;
+    .in("uuid", changes.map((c) => c.accountUuid));
+  const nameOf = (uuid: string) =>
+    ((accounts ?? []).find((a) => a.uuid === uuid)?.data as
+      | { name?: string }
+      | undefined)?.name ?? "";
+
+  const lines: string[] = [];
+  for (const change of changes) {
+    const previous = before.find((y) =>
+      y.accountUuid === change.accountUuid
+    )?.annualRate ??
+      null;
+    await saveYield(db, userId, change.accountUuid, {
+      annualRate: change.annualRate,
+      effectiveFrom,
+      source: "email",
+      note: change.excerpt,
+    });
+    lines.push(
+      previous === null || previous === change.annualRate
+        ? `${nameOf(change.accountUuid)}: ${formatRate(change.annualRate)}`
+        : `${nameOf(change.accountUuid)}: ${formatRate(previous)} → ${
+          formatRate(change.annualRate)
+        }`,
+    );
+  }
+  const summary = `Tasa · ${lines.join(" · ")}`;
 
   await db.from("ingest_events").insert({
     user_id: userId,
@@ -175,10 +186,12 @@ export async function ingestRateEmail(
     summary,
     parsed: {
       kind: "rate",
-      account: change.accountUuid,
-      annual_rate: change.annualRate,
+      changes: changes.map((c) => ({
+        account: c.accountUuid,
+        annual_rate: c.annualRate,
+      })),
       effective_from: effectiveFrom,
-      excerpt: change.excerpt,
+      excerpt: changes[0].excerpt,
       from: email.from,
       subject: email.subject,
     },

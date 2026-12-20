@@ -31,11 +31,11 @@ const ABOUT_RATES =
 const NOT_THE_RATE =
   /\b(hasta|up to|desde|cashback|descuento|discount|off|comision|fee|impuesto|retencion|4x1000|inflacion|ipc)\b/;
 
-/** The account whose keywords all appear; the most specific one wins. */
-export function matchYield(
+/** Accounts whose keywords all appear in [email]. */
+export function matchYields(
   email: { from?: string; subject?: string; text: string },
   matchers: YieldMatcher[],
-): YieldMatcher | undefined {
+): YieldMatcher[] {
   const haystack = normalize(
     `${email.from ?? ""}\n${email.subject ?? ""}\n${email.text}`,
   );
@@ -45,56 +45,101 @@ export function matchYield(
       m.keywords.every((k) =>
         !k.trim() || haystack.includes(normalize(k.trim()))
       )
-    )
-    .sort((a, b) => b.keywords.length - a.keywords.length)[0];
+    );
 }
 
-/** Finds a rate announcement for one of [matchers], or null. */
-export function parseRateEmail(
-  email: { from?: string; subject?: string; text: string },
-  matchers: YieldMatcher[],
-): RateChange | null {
-  const matcher = matchYield(email, matchers);
-  if (!matcher) return null;
-
-  const text = email.text.replace(/\s+/g, " ");
-  const plain = normalize(text);
-  if (!ABOUT_RATES.test(normalize(`${email.subject ?? ""} ${text}`))) {
-    return null;
-  }
-
-  // Product keywords locate the right rate; the sender's domain doesn't
-  const anchors = matcher.keywords
+/** Product keywords locate the right rate; the sender's domain doesn't. */
+function anchorsOf(matcher: YieldMatcher): string[] {
+  return matcher.keywords
     .map((k) => normalize(k.trim()))
     .filter((k) => k && !k.includes("@") && !/\.[a-z]{2,}$/.test(k));
+}
 
-  let best: { score: number; rate: number; at: number } | undefined;
+interface RateMention {
+  rate: number;
+  at: number;
+  /** Extra distance for mentions that probably aren't a plain rate. */
+  penalty: number;
+}
+
+function rateMentions(plain: string): RateMention[] {
+  const mentions: RateMention[] = [];
   for (const match of plain.matchAll(RATE)) {
     const at = match.index ?? 0;
     const rate = Number(match[1].replace(",", "."));
     if (!(rate > 0 && rate < 100)) continue;
-
-    const before = plain.slice(Math.max(0, at - 60), at);
-    const after = plain.slice(at, at + 40);
     const annual = Boolean(match[2]);
     const nearRateWord = /\b(tasa|rendimiento|interes|rentabilidad|rate|apy)\b/
       .test(plain.slice(Math.max(0, at - 120), at));
     if (!annual && !nearRateWord) continue;
-
-    let score = anchors.length === 0 ? 0 : Math.min(
-      ...anchors.map((anchor) => distanceTo(plain, anchor, at)),
-    );
-    if (NOT_THE_RATE.test(before) || NOT_THE_RATE.test(after)) score += 10_000;
-    if (!annual) score += 500;
-    if (!best || score < best.score) best = { score, rate, at };
+    const before = plain.slice(Math.max(0, at - 60), at);
+    const after = plain.slice(at, at + 40);
+    const notTheRate = NOT_THE_RATE.test(before) || NOT_THE_RATE.test(after);
+    mentions.push({
+      rate,
+      at,
+      penalty: (notTheRate ? 10_000 : 0) + (annual ? 0 : 500),
+    });
   }
-  if (!best) return null;
+  return mentions;
+}
 
-  return {
-    accountUuid: matcher.accountUuid,
-    annualRate: best.rate,
-    excerpt: sentenceAround(text, best.at),
-  };
+/** How close [anchors] are to [mention]; 0 without anchors. */
+function closeness(plain: string, anchors: string[], mention: RateMention) {
+  return anchors.length === 0
+    ? 0
+    : Math.min(...anchors.map((a) => distanceTo(plain, a, mention.at)));
+}
+
+/**
+ * The rates [email] announces for [matchers]' accounts. Every account whose
+ * keywords all appear can get one (several Cajitas share a rate), but a rate
+ * goes to the product named closest to it: a "CDT" account doesn't take the
+ * Cajitas rate from an e-mail about both.
+ */
+export function parseRateEmail(
+  email: { from?: string; subject?: string; text: string },
+  matchers: YieldMatcher[],
+): RateChange[] {
+  const matching = matchYields(email, matchers);
+  if (matching.length === 0) return [];
+
+  const text = email.text.replace(/\s+/g, " ");
+  const plain = normalize(text);
+  if (!ABOUT_RATES.test(normalize(`${email.subject ?? ""} ${text}`))) {
+    return [];
+  }
+  const mentions = rateMentions(plain);
+
+  const changes: RateChange[] = [];
+  for (const matcher of matching) {
+    const anchors = anchorsOf(matcher);
+    let best: { score: number; mention: RateMention } | undefined;
+    for (const mention of mentions) {
+      const score = closeness(plain, anchors, mention) + mention.penalty;
+      if (!best || score < best.score) best = { score, mention };
+    }
+    if (!best) continue;
+
+    // Another product named closer to this rate owns it. An account known
+    // only by its sender yields to any account that names a product.
+    const mine = anchors.length === 0
+      ? Number.POSITIVE_INFINITY
+      : closeness(plain, anchors, best.mention);
+    const stolen = matching.some((other) => {
+      const theirs = anchorsOf(other);
+      return theirs.length > 0 && theirs.join() !== anchors.join() &&
+        closeness(plain, theirs, best.mention) < mine;
+    });
+    if (stolen) continue;
+
+    changes.push({
+      accountUuid: matcher.accountUuid,
+      annualRate: best.mention.rate,
+      excerpt: sentenceAround(text, best.mention.at),
+    });
+  }
+  return changes;
 }
 
 /**
