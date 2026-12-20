@@ -1,7 +1,9 @@
 //! Cifras del resumen, flujo de caja y filtros de transacciones
 //! (`lib/web/analytics.dart`).
 
-use std::collections::{BTreeMap, HashMap};
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use chrono::{DateTime, Datelike, Duration, Local, NaiveDate, TimeZone};
 
@@ -41,12 +43,16 @@ impl Totals {
     }
 }
 
-/// Si cuenta como ingreso o gasto real: no es una transferencia entre cuentas propias.
+/// Si cuenta como ingreso o gasto real: no es una transferencia entre cuentas
+/// propias, ni un interés de rendimiento (`flow:yield`), ni un ajuste de saldo.
 pub fn counts_as_flow(tx: &CloudRow) -> bool {
     !tx.is_transfer()
+        && tx.str("subtype") != Some("updateBalance")
+        && !tx.extra_tags().contains(&"flow:yield")
 }
 
 /// Totales por moneda: nunca se suman monedas distintas.
+#[cfg(test)]
 pub fn totals_by_currency<'a>(
     transactions: impl IntoIterator<Item = &'a CloudRow>,
 ) -> BTreeMap<String, Totals> {
@@ -500,6 +506,17 @@ mod tests {
         assert_eq!((eur.income, eur.expense, eur.net(), eur.count), (1000.0, 300.0, 700.0, 3));
         assert!((eur.savings_rate().unwrap() - 0.7).abs() < 1e-9);
         assert_eq!(totals["USD"].income, 20.0);
+    }
+
+    #[test]
+    fn yields_and_balance_updates_are_not_income_or_spending() {
+        let mut interest = tx("1", 5.0, now()).row();
+        interest.data.insert("extraTags".into(), serde_json::json!(["flow:yield"]));
+        let mut adjust = tx("2", -30.0, now()).row();
+        adjust.data.insert("subtype".into(), serde_json::json!("updateBalance"));
+        assert!(!counts_as_flow(&interest));
+        assert!(!counts_as_flow(&adjust));
+        assert!(counts_as_flow(&tx("3", 9.0, now()).row()));
     }
 
     #[test]

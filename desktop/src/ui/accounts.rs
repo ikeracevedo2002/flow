@@ -1,5 +1,6 @@
 //! Cuentas y categorías: listas, alta y edición, saldos y puesta en marcha.
 
+use crate::model::Row;
 use egui::{RichText, Ui};
 use fastframe_ui::{Button, Input, Tag, Toggle, Weight};
 
@@ -159,67 +160,79 @@ impl Main {
             if accounts.is_empty() {
                 empty(ui, pal, "noAccountsYet");
             }
-            for account in accounts {
+            for (group, members) in group_accounts(accounts) {
+                if members.is_empty() {
+                    continue;
+                }
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    let left = (ui.available_width() - 190.0).max(160.0);
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(left, 0.0),
-                        egui::Layout::left_to_right(egui::Align::Min),
-                        |ui| {
-                            theme::avatar(
-                                ui,
-                                36.0,
-                                account.str("iconCode").unwrap_or(""),
-                                Some(&account.uuid),
-                                account.name(),
-                            );
-                            ui.vertical(|ui| {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label(
-                                        RichText::new(account.name()).font(Weight::SemiBold.font_id(14.0)),
-                                    );
-                                    ui.add(Tag::new(tr(&format!(
-                                        "accountType.{}",
-                                        account.str("type").unwrap_or("debit")
-                                    ))));
-                                    if account.flag("archived") {
-                                        ui.add(Tag::new(tr("archived")));
-                                    }
-                                    if account.flag("excludeFromTotalBalance") {
-                                        ui.add(Tag::new(tr("excludedFromTotal")));
+                    ui.label(RichText::new(tr(group.key())).font(Weight::SemiBold.font_id(13.0)));
+                    right(ui, |ui| muted(ui, pal, subtotal_line(store, &members)));
+                });
+                ui.separator();
+                for account in members {
+                    ui.horizontal(|ui| {
+                        let left = (ui.available_width() - 190.0).max(160.0);
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(left, 0.0),
+                            egui::Layout::left_to_right(egui::Align::Min),
+                            |ui| {
+                                theme::avatar(
+                                    ui,
+                                    36.0,
+                                    account.str("iconCode").unwrap_or(""),
+                                    Some(&account.uuid),
+                                    account.name(),
+                                );
+                                ui.vertical(|ui| {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(
+                                            RichText::new(account.name())
+                                                .font(Weight::SemiBold.font_id(14.0)),
+                                        );
+                                        ui.add(Tag::new(tr(&format!(
+                                            "accountType.{}",
+                                            account.str("type").unwrap_or("debit")
+                                        ))));
+                                        if account.flag("archived") {
+                                            ui.add(Tag::new(tr("archived")));
+                                        }
+                                        if account.flag("excludeFromTotalBalance") {
+                                            ui.add(Tag::new(tr("excludedFromTotal")));
+                                        }
+                                    });
+                                    if let Some(line) = yield_line(store, &account.uuid) {
+                                        muted(ui, pal, line);
                                     }
                                 });
-                                if let Some(line) = yield_line(store, &account.uuid) {
-                                    muted(ui, pal, line);
-                                }
-                            });
-                        },
-                    );
-                    right(ui, |ui| {
-                        if ui
-                            .add(Button::ghost(glyph::EDIT.to_string()).small().tooltip(tr("edit")))
-                            .clicked()
-                        {
-                            self.modal =
-                                Some(Modal::Account(Box::new(AccountForm::editing(store, &account))));
-                        }
-                        if ui
-                            .add(
-                                Button::ghost(glyph::REFRESH.to_string())
-                                    .small()
-                                    .tooltip(tr("balance.update")),
-                            )
-                            .clicked()
-                        {
-                            self.modal =
-                                Some(Modal::Balance(Box::new(BalanceForm::new_for(store, &account))));
-                        }
-                        signed_money(ui, pal, store.balance_of(&account.uuid), account.currency());
+                            },
+                        );
+                        right(ui, |ui| {
+                            if ui
+                                .add(Button::ghost(glyph::EDIT.to_string()).small().tooltip(tr("edit")))
+                                .clicked()
+                            {
+                                self.modal =
+                                    Some(Modal::Account(Box::new(AccountForm::editing(store, &account))));
+                            }
+                            if ui
+                                .add(
+                                    Button::ghost(glyph::REFRESH.to_string())
+                                        .small()
+                                        .tooltip(tr("balance.update")),
+                                )
+                                .clicked()
+                            {
+                                self.modal =
+                                    Some(Modal::Balance(Box::new(BalanceForm::new_for(store, &account))));
+                            }
+                            signed_money(ui, pal, shown_balance(store, &account), account.currency());
+                        });
                     });
-                });
-                ui.add_space(6.0);
-                ui.separator();
-                ui.add_space(2.0);
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(2.0);
+                }
             }
         });
     }
@@ -317,4 +330,57 @@ pub fn default_currency() -> String {
         _ => "EUR",
     }
     .to_owned()
+}
+
+/// Bloques en los que se agrupan las cuentas.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Group {
+    Available,
+    Savings,
+    Credit,
+}
+
+impl Group {
+    fn key(self) -> &'static str {
+        match self {
+            Group::Available => "accountGroup.available",
+            Group::Savings => "accountGroup.savings",
+            Group::Credit => "accountGroup.credit",
+        }
+    }
+
+    fn of(account: &Row) -> Self {
+        match account.str("type").unwrap_or("debit") {
+            "savings" | "asset" => Group::Savings,
+            "creditLine" | "loan" => Group::Credit,
+            _ => Group::Available,
+        }
+    }
+}
+
+fn group_accounts(accounts: Vec<Row>) -> Vec<(Group, Vec<Row>)> {
+    [Group::Available, Group::Savings, Group::Credit]
+        .into_iter()
+        .map(|group| (group, accounts.iter().filter(|a| Group::of(a) == group).cloned().collect()))
+        .collect()
+}
+
+/// Saldo tal como se muestra: las deudas (crédito y préstamos) en positivo.
+fn shown_balance(store: &CloudStore, account: &Row) -> f64 {
+    let balance = store.balance_of(&account.uuid);
+    if Group::of(account) == Group::Credit { -balance } else { balance }
+}
+
+/// Subtotal por moneda de un grupo («1.200 € · US$ 30,00»).
+fn subtotal_line(store: &CloudStore, members: &[Row]) -> String {
+    let lang = crate::i18n::lang();
+    let mut totals: std::collections::BTreeMap<&str, f64> = std::collections::BTreeMap::new();
+    for account in members.iter().filter(|a| !a.flag("excludeFromTotalBalance")) {
+        *totals.entry(account.currency()).or_default() += shown_balance(store, account);
+    }
+    totals
+        .into_iter()
+        .map(|(currency, total)| crate::format::format_money(total, currency, lang))
+        .collect::<Vec<_>>()
+        .join(" · ")
 }

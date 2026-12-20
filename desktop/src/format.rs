@@ -1,4 +1,5 @@
 //! Dinero, fechas y números como los muestra la web (`lib/web/format.dart`).
+#![allow(dead_code)]
 
 use chrono::{DateTime, Datelike, Local, Timelike};
 
@@ -59,7 +60,7 @@ fn separators(lang: Lang) -> (char, char) {
 }
 
 /// Monedas sin decimales.
-const ZERO_DECIMALS: [&str; 9] = ["JPY", "KRW", "CLP", "PYG", "VND", "ISK", "UGX", "XAF", "XOF"];
+const ZERO_DECIMALS: [&str; 10] = ["COP", "JPY", "KRW", "CLP", "PYG", "VND", "ISK", "UGX", "XAF", "XOF"];
 
 fn currency_symbol(code: &str, lang: Lang) -> String {
     match code {
@@ -88,7 +89,7 @@ fn group_digits(digits: &str, lang: Lang, sep: char) -> String {
     }
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(sep);
         }
         out.push(c);
@@ -122,6 +123,10 @@ pub fn format_money(amount: f64, currency: &str, lang: Lang) -> String {
     let number = number.trim_start_matches('-').to_owned();
     if currency.is_empty() {
         return format!("{sign}{number}");
+    }
+    if currency == "COP" {
+        // «$ 60.535.522», sin céntimos, como en la web.
+        return format!("{sign}$\u{a0}{number}");
     }
     let symbol = currency_symbol(currency, lang);
     match lang {
@@ -256,7 +261,7 @@ mod tests {
         assert_eq!(format_money(1234.5, "EUR", Lang::Es), "1234,50\u{a0}€");
         assert_eq!(format_money(12345.5, "EUR", Lang::Es), "12.345,50\u{a0}€");
         assert_eq!(format_money(-1234.5, "EUR", Lang::En), "-€1,234.50");
-        assert_eq!(format_money(5_230_400.0, "COP", Lang::En), "COP\u{a0}5,230,400.00");
+        assert_eq!(format_money(5_230_400.0, "COP", Lang::En), "$\u{a0}5,230,400");
         assert_eq!(format_money(1500.0, "JPY", Lang::En), "¥1,500");
         assert_eq!(format_money(-0.001, "EUR", Lang::En), "€0.00");
         assert_eq!(format_money(0.0, "", Lang::En), "0.00");
