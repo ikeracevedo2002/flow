@@ -1552,6 +1552,7 @@ dependencies = [
  "fastframe-text",
  "fastframe-ui",
  "httpmock",
+ "image",
  "keyring",
  "log",
  "reqwest",
