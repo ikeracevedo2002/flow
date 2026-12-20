@@ -89,6 +89,13 @@ pub fn palette(ctx: &Context) -> Palette {
     }
 }
 
+/// El color del texto sobre el color de marca (oscuro si la marca es clara).
+pub fn on_brand(pal: &Palette) -> Color32 {
+    let b = pal.brand;
+    let luma = 0.299 * f32::from(b.r()) + 0.587 * f32::from(b.g()) + 0.114 * f32::from(b.b());
+    if luma > 150.0 { Color32::from_rgb(0x2A, 0x00, 0x33) } else { Color32::WHITE }
+}
+
 fn lift(color: Color32, amount: u8) -> Color32 {
     Color32::from_rgb(
         color.r().saturating_add(amount),

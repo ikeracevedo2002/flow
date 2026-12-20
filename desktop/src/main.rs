@@ -14,6 +14,7 @@ mod error;
 mod format;
 mod i18n;
 mod model;
+mod oauth;
 mod presets;
 mod secrets;
 mod store;

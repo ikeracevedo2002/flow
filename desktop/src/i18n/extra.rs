@@ -122,4 +122,35 @@ pub(super) static EXTRA: &[(&str, &str, &str)] = &[
     ("accountGroup.available", "Disponible", "Available"),
     ("accountGroup.savings", "Ahorro e inversión", "Savings & investments"),
     ("accountGroup.credit", "Crédito y préstamos", "Credit & loans"),
+    // ---- Entrada con Google
+    ("google.continue", "Continuar con Google", "Continue with Google"),
+    ("or", "o", "or"),
+    (
+        "google.waiting",
+        "Termina de entrar con Google en el navegador que se acaba de abrir…",
+        "Finish signing in with Google in the browser that just opened…",
+    ),
+    ("google.cancelled", "Entrada con Google cancelada.", "Google sign-in cancelled."),
+    ("google.failed", "Google no completó la entrada: {error}", "Google sign-in did not finish: {error}"),
+    (
+        "google.timeout",
+        "No llegó la respuesta del navegador. Comprueba que {pattern} está en las Redirect URLs de Supabase (Authentication › URL Configuration).",
+        "The browser never came back. Check that {pattern} is in Supabase's Redirect URLs (Authentication › URL Configuration).",
+    ),
+    (
+        "google.portBusy",
+        "No se pudo abrir el puerto local {port} para recibir la respuesta de Google: {error}",
+        "Could not open local port {port} to receive Google's answer: {error}",
+    ),
+    ("google.browserFailed", "No se pudo abrir el navegador: {error}", "Could not open the browser: {error}"),
+    (
+        "google.donePage",
+        "Listo, ya has entrado. Puedes cerrar esta pestaña y volver a Flow.",
+        "You're signed in. You can close this tab and go back to Flow.",
+    ),
+    (
+        "google.errorPage",
+        "No se pudo completar la entrada. Vuelve a Flow e inténtalo otra vez.",
+        "Sign-in could not be completed. Go back to Flow and try again.",
+    ),
 ];

@@ -111,9 +111,24 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+## Entrar con Google
+
+El botón «Continuar con Google» abre el navegador; al terminar, Supabase lo
+devuelve a `http://127.0.0.1:53682/callback`, donde la app recoge el código y
+lo canjea con PKCE (el secreto nunca sale del equipo).
+
+Hace falta añadir una vez esta dirección en Supabase › Authentication › URL
+Configuration › Redirect URLs:
+
+```
+http://127.0.0.1:53682/**
+```
+
+Si falta, Supabase manda el navegador a la web de Flow y la app avisa a los
+cinco minutos (o al pulsar «Cancelar»).
+
 ## Limitaciones
 
-- Sin inicio de sesión con Google.
 - Sin Realtime por websocket: se sondea cada ~20 s y al enfocar la ventana.
 - Sin escanear recibos (atajo `R`) ni panel lateral de edición: se edita en
   un diálogo.

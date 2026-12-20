@@ -178,14 +178,24 @@ impl Main {
 
     fn pending_banner(&mut self, ui: &mut Ui, pal: &Palette, count: usize) {
         banner(ui, pal.brand, |ui| {
+            // El texto tiene un ancho fijo que deja sitio al botón, así se
+            // recorta en vez de meterse debajo de él en ventanas estrechas.
             ui.horizontal(|ui| {
                 ui.label(RichText::new(glyph::PENDING_ACTIONS.to_string()).size(22.0).color(pal.brand));
+                let text_width = (ui.available_width() - 120.0).max(60.0);
                 ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(tr_with("pendingCount", &[("count", &count.to_string())]))
-                            .font(Weight::SemiBold.font_id(14.0)),
+                    ui.set_width(text_width);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(tr_with("pendingCount", &[("count", &count.to_string())]))
+                                .font(Weight::SemiBold.font_id(14.0)),
+                        )
+                        .truncate(),
                     );
-                    muted(ui, pal, tr("pendingReviewHint"));
+                    ui.add(
+                        egui::Label::new(RichText::new(tr("pendingReviewHint")).color(pal.muted).size(12.5))
+                            .truncate(),
+                    );
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.add(Button::new(tr("review"))).clicked() {

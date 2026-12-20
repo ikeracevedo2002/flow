@@ -35,6 +35,10 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 log = "0.4"
 thiserror = "2"
 sys-locale = "0.3"
+# Entrada con Google: PKCE (SHA-256 + base64url) y abrir el navegador.
+sha2 = "0.10"
+base64 = "0.22"
+webbrowser = "1"
 # Refresh token en el llavero del sistema (con respaldo en un archivo 0600).
 keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
 

@@ -2,7 +2,9 @@
 //! ventana principal) y hace la autenticación en un hilo aparte.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::time::Duration;
 
 use egui::Context;
 
@@ -32,9 +34,21 @@ enum Stage {
 /// Lo que hace el hilo de autenticación.
 enum AuthRequest {
     Restore(String),
-    SignIn { email: String, password: String },
-    SignUp { email: String, password: String },
-    Recover { email: String },
+    SignIn {
+        email: String,
+        password: String,
+    },
+    SignUp {
+        email: String,
+        password: String,
+    },
+    Recover {
+        email: String,
+    },
+    /// Entrar con Google en el navegador; `cancel` corta la espera.
+    Google {
+        cancel: Arc<AtomicBool>,
+    },
 }
 
 /// Lo que devuelve.
@@ -60,6 +74,8 @@ pub struct FlowApp {
     hidden: bool,
     quitting: bool,
     tray_lang: crate::i18n::Lang,
+    /// Corta la espera de la entrada con Google en curso.
+    google_cancel: Option<Arc<AtomicBool>>,
 }
 
 impl FlowApp {
@@ -80,6 +96,7 @@ impl FlowApp {
             hidden: false,
             quitting: false,
             tray_lang: i18n::lang(),
+            google_cancel: None,
         };
         if demo {
             app.enter_demo();
@@ -149,6 +166,10 @@ impl FlowApp {
         let Some(receiver) = &self.auth else { return };
         let Ok(outcome) = receiver.try_recv() else { return };
         self.auth = None;
+        self.google_cancel = None;
+        if let Stage::Login(form) = &mut self.stage {
+            form.waiting_google = false;
+        }
         match outcome {
             AuthOutcome::Session(session) => self.enter(*session),
             AuthOutcome::NoSession => {
@@ -211,6 +232,19 @@ impl FlowApp {
                 i18n::set_lang(lang);
                 self.settings.language = Some(lang);
                 let _ = self.settings.save(&self.paths.settings_file());
+            }
+            LoginAction::Google => {
+                form.busy = true;
+                form.waiting_google = true;
+                form.message = None;
+                let cancel = Arc::new(AtomicBool::new(false));
+                self.google_cancel = Some(cancel.clone());
+                self.start_auth(AuthRequest::Google { cancel });
+            }
+            LoginAction::CancelGoogle => {
+                if let Some(cancel) = &self.google_cancel {
+                    cancel.store(true, Ordering::Relaxed);
+                }
             }
             LoginAction::Server => {
                 self.stage = Stage::Config(ConfigForm::from(&self.settings), true);
@@ -275,6 +309,47 @@ fn run_auth(client: &Client, request: AuthRequest) -> AuthOutcome {
             Ok(()) => AuthOutcome::Message(tr("resetSent"), false),
             Err(error) => message(error),
         },
+        AuthRequest::Google { cancel } => google_sign_in(client, &cancel),
+    }
+}
+
+/// Entra con Google: abre el navegador y espera a que vuelva al puerto local.
+fn google_sign_in(client: &Client, cancel: &AtomicBool) -> AuthOutcome {
+    use crate::oauth::{self, Callback, Pkce, WaitError};
+    let error = |text: String| AuthOutcome::Message(text, true);
+    let listener = match oauth::listen() {
+        Ok(listener) => listener,
+        Err(e) => {
+            return error(tr_with(
+                "google.portBusy",
+                &[("port", &oauth::PORT.to_string()), ("error", &e.to_string())],
+            ));
+        }
+    };
+    let pkce = Pkce::new();
+    let url = client.authorize_url("google", &oauth::redirect_uri(), &pkce.challenge);
+    if let Err(e) = webbrowser::open(&url) {
+        log::warn!("no se pudo abrir el navegador: {e}");
+        return error(tr_with("google.browserFailed", &[("error", &e.to_string())]));
+    }
+    let waited = oauth::wait_for_callback(
+        &listener,
+        cancel,
+        Duration::from_secs(300),
+        &tr("google.donePage"),
+        &tr("google.errorPage"),
+    );
+    match waited {
+        Ok(Callback::Code(code)) => match client.exchange_code(&code, &pkce.verifier) {
+            Ok(session) => AuthOutcome::Session(Box::new(session)),
+            Err(e) => error(auth_error_text(&e)),
+        },
+        Ok(Callback::Error(text)) => error(tr_with("google.failed", &[("error", &text)])),
+        Err(WaitError::Cancelled) => AuthOutcome::Message(tr("google.cancelled"), false),
+        Err(WaitError::TimedOut) => {
+            error(tr_with("google.timeout", &[("pattern", &oauth::redirect_pattern())]))
+        }
+        Err(WaitError::Io(e)) => error(tr_with("login.network", &[("error", &e)])),
     }
 }
 

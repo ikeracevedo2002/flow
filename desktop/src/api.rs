@@ -176,6 +176,34 @@ impl Client {
         Ok(SignUp::ConfirmEmail)
     }
 
+    /// La dirección que abre el navegador para entrar con un proveedor OAuth
+    /// (`google`) con PKCE; vuelve a `redirect_to` con `?code=…`.
+    pub fn authorize_url(&self, provider: &str, redirect_to: &str, challenge: &str) -> String {
+        let base = self.url_for("/auth/v1/authorize");
+        reqwest::Url::parse_with_params(
+            &base,
+            &[
+                ("provider", provider),
+                ("redirect_to", redirect_to),
+                ("code_challenge", challenge),
+                ("code_challenge_method", "s256"),
+            ],
+        )
+        .map_or(base, |url| url.to_string())
+    }
+
+    /// Canjea el código de vuelta del navegador por una sesión (PKCE).
+    pub fn exchange_code(&self, code: &str, verifier: &str) -> Result<Session, ApiError> {
+        let response = self.send(
+            self.anon(self.http.post(self.url_for("/auth/v1/token")))
+                .query(&[("grant_type", "pkce")])
+                .json(&json!({ "auth_code": code, "code_verifier": verifier })),
+        )?;
+        let session = parse_session(&read_json(response)?)?;
+        self.set_session(session.clone());
+        Ok(session)
+    }
+
     /// Renueva la sesión con un refresh token (p. ej. el guardado en el llavero).
     pub fn refresh(&self, refresh_token: &str) -> Result<Session, ApiError> {
         let response = self.send(
@@ -427,6 +455,27 @@ mod tests {
     use httpmock::prelude::*;
 
     use super::*;
+
+    #[test]
+    fn google_sign_in_builds_the_url_and_exchanges_the_code() {
+        let server = MockServer::start();
+        let token = server.mock(|when, then| {
+            when.method(POST)
+                .path("/auth/v1/token")
+                .query_param("grant_type", "pkce")
+                .json_body(json!({ "auth_code": "code-1", "code_verifier": "verifier-1" }));
+            then.status(200).json_body(session_body("access-g", "refresh-g", 4_000_000_000));
+        });
+        let client = Client::new(&server.base_url(), "anon").unwrap();
+        let url = client.authorize_url("google", "http://127.0.0.1:53682/callback", "chal");
+        assert!(url.starts_with(&format!("{}/auth/v1/authorize?provider=google", server.base_url())));
+        assert!(url.contains("redirect_to=http%3A%2F%2F127.0.0.1%3A53682%2Fcallback"));
+        assert!(url.contains("code_challenge=chal&code_challenge_method=s256"));
+        let session = client.exchange_code("code-1", "verifier-1").unwrap();
+        token.assert();
+        assert_eq!(session.access_token, "access-g");
+        assert_eq!(client.session().unwrap().refresh_token, "refresh-g");
+    }
 
     fn session_body(access: &str, refresh: &str, expires_at: i64) -> Value {
         json!({

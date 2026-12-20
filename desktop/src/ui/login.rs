@@ -1,7 +1,8 @@
 //! Pantallas previas a la ventana principal: ajustes del servidor, entrada y
 //! espera mientras se recupera la sesión.
 
-use egui::{Align, Layout, RichText, Ui};
+use egui::{Align, Color32, Layout, RichText, Sense, Stroke, Ui, pos2, vec2};
+use fastframe_ui::Weight;
 use fastframe_ui::{Button, Input, Label, TextRole};
 
 use crate::config::Settings;
@@ -22,6 +23,10 @@ pub enum LoginAction {
     Server,
     /// Cambiar de idioma.
     Language(Lang),
+    /// Entrar con Google en el navegador.
+    Google,
+    /// Dejar de esperar al navegador.
+    CancelGoogle,
 }
 
 /// El formulario de entrada.
@@ -35,6 +40,8 @@ pub struct LoginForm {
     pub busy: bool,
     /// Último mensaje (texto, si es un error).
     pub message: Option<(String, bool)>,
+    /// Esperando a que se termine de entrar con Google en el navegador.
+    pub waiting_google: bool,
 }
 
 impl LoginForm {
@@ -55,6 +62,28 @@ impl LoginForm {
             ui.add_space(14.0);
             card(ui, &pal, |ui| {
                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                    if self.waiting_google {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.add(egui::Label::new(RichText::new(tr("google.waiting"))).wrap());
+                        });
+                        ui.add_space(8.0);
+                        if ui.add(Button::new(tr("cancel")).min_width(ui.available_width())).clicked() {
+                            action = Some(LoginAction::CancelGoogle);
+                        }
+                        return;
+                    }
+                    if google_button(ui, &pal, !self.busy).clicked() {
+                        action = Some(LoginAction::Google);
+                    }
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        let line = (ui.available_width() - 40.0) / 2.0;
+                        ui.add_sized(vec2(line, 12.0), egui::Separator::default().horizontal());
+                        ui.label(RichText::new(tr("or")).color(pal.muted).size(12.0));
+                        ui.add_sized(vec2(line, 12.0), egui::Separator::default().horizontal());
+                    });
+                    ui.add_space(6.0);
                     field(ui, &pal, &tr("email"), |ui| {
                         let response = ui.add(Input::new(&mut self.email).width(ui.available_width()));
                         let _ = response;
@@ -177,4 +206,50 @@ pub fn restoring(ui: &mut Ui) {
         ui.add_space(8.0);
         ui.label(RichText::new(tr("loading")).color(pal.muted));
     });
+}
+
+/// El botón «Continuar con Google», con el logotipo de cuatro colores.
+fn google_button(ui: &mut Ui, pal: &Palette, enabled: bool) -> egui::Response {
+    let sense = if enabled { Sense::click() } else { Sense::hover() };
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), sense);
+    let painter = ui.painter();
+    let fill = if response.hovered() && enabled { pal.soft } else { pal.card };
+    painter.rect(rect, 8.0, fill, Stroke::new(1.0, pal.border), egui::StrokeKind::Inside);
+    let label = tr("google.continue");
+    let font = Weight::Medium.font_id(14.0);
+    let galley = painter.layout_no_wrap(label, font, if enabled { pal.text } else { pal.muted });
+    let total = 18.0 + 10.0 + galley.size().x;
+    let start = rect.center().x - total / 2.0;
+    paint_google_logo(painter, pos2(start + 9.0, rect.center().y), 9.0);
+    painter.galley(pos2(start + 28.0, rect.center().y - galley.size().y / 2.0), galley, pal.text);
+    if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
+}
+
+/// La «G» de Google: cuatro arcos de colores y la barra azul.
+fn paint_google_logo(painter: &egui::Painter, center: egui::Pos2, radius: f32) {
+    let blue = Color32::from_rgb(0x42, 0x85, 0xF4);
+    let green = Color32::from_rgb(0x34, 0xA8, 0x53);
+    let yellow = Color32::from_rgb(0xFB, 0xBC, 0x05);
+    let red = Color32::from_rgb(0xEA, 0x43, 0x35);
+    let width = radius * 0.42;
+    let r = radius - width / 2.0;
+    // Ángulos en grados, 0 a la derecha y creciendo hacia abajo (pantalla).
+    let arc = |from: f32, to: f32, color: Color32| {
+        let steps = 16;
+        let points: Vec<egui::Pos2> = (0..=steps)
+            .map(|i| {
+                let a = (from + (to - from) * i as f32 / steps as f32).to_radians();
+                center + vec2(a.cos(), a.sin()) * r
+            })
+            .collect();
+        painter.add(egui::Shape::line(points, Stroke::new(width, color)));
+    };
+    arc(-42.0, -140.0, red); // arriba
+    arc(-140.0, -220.0, yellow); // izquierda
+    arc(140.0, 40.0, green); // abajo
+    arc(40.0, 0.0, blue); // derecha
+    painter.line_segment(
+        [center + vec2(radius * 0.05, 0.0), center + vec2(radius, 0.0)],
+        Stroke::new(width, blue),
+    );
 }

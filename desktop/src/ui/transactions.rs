@@ -146,14 +146,24 @@ impl TableDelegate for Rows<'_> {
             }
             "title" => {
                 let title = if tx.title().is_empty() { tr("noCategory") } else { tx.title().to_owned() };
+                // Las etiquetas no pasan a la columna de al lado: se ponen solo
+                // si caben, y lo demás se recorta en el borde de la celda.
+                ui.shrink_clip_rect(cell.rect);
                 cell.label(ui, RichText::new(title).font(Weight::Medium.font_id(13.5)));
+                let mut tags = Vec::new();
                 if tx.is_pending() {
-                    ui.add(Tag::warning(tr("pending")));
+                    tags.push(Tag::warning(tr("pending")));
                 }
                 if tx.is_transfer() {
-                    ui.add(Tag::new(tr("transfer")));
+                    tags.push(Tag::new(tr("transfer")));
                 } else if tx.is_auto_imported() {
-                    ui.add(Tag::new(source_label(tx)));
+                    tags.push(Tag::new(source_label(tx)));
+                }
+                for tag in tags {
+                    if ui.available_width() < 84.0 {
+                        break;
+                    }
+                    ui.add(tag);
                 }
             }
             "category" => {
@@ -234,13 +244,24 @@ impl Main {
             empty(ui, pal, if store.transactions().is_empty() { "noTransactions" } else { "tx.noMatches" });
             return;
         }
-        let columns = [
-            Column::new("date", tr("date")).width(110.0).sortable(),
-            Column::new("title", tr("title")).fill().min_width(200.0).sortable(),
-            Column::new("category", tr("category")).width(190.0).sortable(),
-            Column::new("account", tr("account")).width(150.0).sortable(),
-            Column::new("amount", tr("amount")).width(130.0).text_right().sortable(),
+        // Con poco ancho se esconden primero la cuenta y luego la categoría,
+        // para que el importe se vea siempre.
+        let width = ui.available_width();
+        let mut columns = vec![
+            Column::new("date", tr("date")).width(if width < 700.0 { 84.0 } else { 110.0 }).sortable(),
+            Column::new("title", tr("title")).fill().min_width(180.0).sortable(),
         ];
+        if width >= 640.0 {
+            columns.push(Column::new("category", tr("category")).width(180.0).sortable());
+        }
+        if width >= 860.0 {
+            columns.push(
+                Column::new("account", tr("account"))
+                    .width(if width >= 1100.0 { 170.0 } else { 140.0 })
+                    .sortable(),
+            );
+        }
+        columns.push(Column::new("amount", tr("amount")).width(130.0).text_right().sortable());
         let height = (ui.ctx().content_rect().height() - 250.0).max(320.0);
         let mut delegate = Rows { rows: &rows, store: &store, pal, now: Local::now() };
         let response = Table::new(&mut self.tx.table, &columns)
@@ -288,7 +309,11 @@ impl Main {
                     .id(search_id)
                     .placeholder(tr("searchHint"))
                     .cleanable(true)
-                    .width(280.0),
+                    .width(if ui.available_width() < 700.0 {
+                        ui.available_width().min(260.0)
+                    } else {
+                        280.0
+                    }),
             );
             let mut period = Some(self.tx.period);
             let changed = ui
