@@ -1,0 +1,47 @@
+[package]
+name = "flow-desktop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+description = "Aplicación de escritorio de Flow en Rust (egui + fastframe), sincronizada con Flow Cloud"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "flow"
+path = "src/main.rs"
+
+[dependencies]
+# UI: egui sobre eframe, con los componentes de fastframe (todos del mismo tag).
+egui = { version = "0.38", default-features = false, features = ["default_fonts"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "accesskit"] }
+fastframe-ui = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-fonts = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-dirs = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-file = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-log = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+
+# Red: cliente HTTP bloqueante que se usa siempre desde un hilo de fondo.
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+uuid = { version = "1", features = ["v4"] }
+log = "0.4"
+thiserror = "2"
+sys-locale = "0.3"
+# Refresh token en el llavero del sistema (con respaldo en un archivo 0600).
+keyring = { version = "3", default-features = false, features = ["apple-native", "windows-native", "async-secret-service", "tokio", "crypto-rust"] }
+
+[dev-dependencies]
+httpmock = "0.7"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true
+opt-level = 3
