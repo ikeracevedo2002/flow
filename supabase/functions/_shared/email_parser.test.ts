@@ -26,7 +26,7 @@ test("finds amounts with symbols and codes", () => {
     [[23.45, "EUR"]],
   );
   assert.deepEqual(
-    findAmounts("You spent $1,020.10 at Store").map((a) => [
+    findAmounts("You spent US$1,020.10 at Store").map((a) => [
       a.amount,
       a.currency,
     ]),
@@ -103,4 +103,55 @@ test("ignores verification codes and mails without amounts", () => {
     parsePaymentEmail({ subject: "Hola", text: "Nos vemos mañana" }),
     null,
   );
+});
+
+test("a bare $ names no currency (peso in Latin America)", () => {
+  assert.deepEqual(
+    findAmounts("You spent $1,020.10 at Store").map((a) => [
+      a.amount,
+      a.currency,
+      a.ambiguous,
+    ]),
+    [[1020.1, undefined, true]],
+  );
+});
+
+test("PayCash (Peoplepass): merchant after the amount, masked card", () => {
+  const parsed = parsePaymentEmail({
+    from: "PayCash <notificaciones@paycash.com.co>",
+    subject:
+      "COMPRA NACIONAL Aprobada por $ 184.680,00 de TIENDAS ARA FLORIDABLANCACO",
+    text:
+      "¡Hola! IKER Te informamos que realizaste una COMPRA NACIONAL la cual fue " +
+      "Aprobada el día 2026-12-20 a la hora 12:27:04 con tu producto Peoplepass " +
+      "4525160*****7398 en TIENDAS ARA FLORIDABLANCACO por $ 184.680,00",
+  });
+  assert.equal(parsed?.amount, 184680);
+  assert.equal(parsed?.currency, undefined);
+  assert.equal(parsed?.ambiguousCurrency, true);
+  assert.equal(parsed?.merchant, "TIENDAS ARA FLORIDABLANCACO");
+  assert.equal(parsed?.cardLast4, "7398");
+});
+
+test("RappiCard: table layout without colons, single-star card", () => {
+  const parsed = parsePaymentEmail({
+    from: "RappiCard <noreply@rappicard.co>",
+    subject: "RappiCard - Resumen de transacción",
+    text:
+      "¡Hola, IKER! Realizaste una compra con tu RappiCard. Detalle de tu " +
+      "transacción: Monto $4.960 Método de pago *1854 No. de autorización " +
+      "949580 Comercio Uber Trip Fecha de la transacción 20/12/2026",
+  });
+  assert.equal(parsed?.amount, 4960);
+  assert.equal(parsed?.currency, undefined);
+  assert.equal(parsed?.merchant, "Uber Trip");
+  assert.equal(parsed?.cardLast4, "1854");
+});
+
+test("dates, times and prose are never merchants", () => {
+  const parsed = parsePaymentEmail({
+    subject: "Compra aprobada",
+    text: "Compra el día 2026-12-20 a la hora 12:27:04 por $ 10.000",
+  });
+  assert.equal(parsed?.merchant, undefined);
 });

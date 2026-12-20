@@ -17,6 +17,7 @@ import {
   ingestPayment,
   isAlreadyProcessed,
   jsonResponse,
+  loadAccountContext,
   loadAiSettings,
   loadCategoryContext,
   recordIgnored,
@@ -25,6 +26,8 @@ import {
   type CategorySuggestion,
   extractWithLlm,
   type LlmImage,
+  type MovementKind,
+  OWN_MONEY_KINDS,
   readImages,
 } from "../_shared/llm_extract.ts";
 import { ingestRateEmail } from "../_shared/yields.ts";
@@ -80,28 +83,45 @@ Deno.serve(async (req) => {
   let parsed = parsePaymentEmail(input);
   let parser = "rules";
   let categorySuggestion: CategorySuggestion | undefined;
+  let account: string | undefined;
+  let kind: MovementKind | undefined;
   const ai = await loadAiSettings(db, userId);
 
-  if (
-    (!parsed || parsed.confidence < MIN_CONFIDENCE) &&
-    ai.capabilities.createTransactions
-  ) {
+  // The rules are trusted only when they found everything; a payment without
+  // a merchant (or a weak match) goes to the AI, which knows the accounts.
+  const rulesUnsure = !parsed || parsed.confidence < MIN_CONFIDENCE ||
+    !parsed.merchant;
+  if (rulesUnsure && ai.capabilities.createTransactions) {
     try {
       const fromLlm = await extractWithLlm(
         input,
         ai.config,
         images,
         await loadCategoryContext(db, userId, ai),
+        await loadAccountContext(db, userId),
       );
       if (fromLlm) {
         // The model saying "not a payment" overrides weak heuristics
         parsed = fromLlm.payment;
         parser = `llm:${fromLlm.model}`;
         categorySuggestion = fromLlm.category;
+        account = fromLlm.account;
+        kind = fromLlm.kind;
       }
     } catch (e) {
       console.warn("LLM extraction failed, keeping heuristics", e);
     }
+  }
+
+  // Moving the user's own money isn't spending: Flow records those as
+  // transfers, which the user (or the MCP) creates with both accounts.
+  if (parsed && kind && OWN_MONEY_KINDS.includes(kind)) {
+    const result = await recordIgnored(db, userId, {
+      source: "email",
+      externalId,
+      parsed: { ...parsed, parser, kind, account, subject: email.subject },
+    }, `Own money (${kind}), not imported as spending: ${email.subject ?? ""}`);
+    return jsonResponse(result);
   }
 
   if (!parsed) {
@@ -121,10 +141,13 @@ Deno.serve(async (req) => {
     type: parsed.type,
     merchant: parsed.merchant,
     card: parsed.cardLast4,
+    sender: email.from,
+    account,
     date: parsed.date,
     parsed: {
       ...parsed,
       parser,
+      kind,
       from: email.from,
       subject: email.subject,
       images: images.length,

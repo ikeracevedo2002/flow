@@ -19,14 +19,21 @@ export interface ParsedPayment {
   /** expense (default) or income (refunds, incoming transfers) */
   type: "expense" | "income";
   date?: string;
+  /** The symbol was a bare "$": no currency, use the account's. */
+  ambiguousCurrency?: boolean;
   /** 0..1, how sure the heuristics are */
   confidence: number;
   isApplePay: boolean;
 }
 
+// A bare "$" is the peso in most of Latin America (COP, MXN, ARS, CLP...) and
+// the dollar elsewhere, so it names no currency: the payment then takes the
+// account's currency. Only "US$" / "USD" mean dollars.
+const AMBIGUOUS_SYMBOL = "$";
+
 const CURRENCY_SYMBOLS: Record<string, string> = {
   "€": "EUR",
-  "$": "USD",
+  [AMBIGUOUS_SYMBOL]: "",
   "US$": "USD",
   "£": "GBP",
   "¥": "JPY",
@@ -66,8 +73,19 @@ const NON_PAYMENT_KEYWORDS = [
   "pago rechazado", "denegada", "declined", "payment failed",
 ];
 
+// Words that start the next field of a notification table ("Comercio Uber
+// Trip Fecha de la transacción ...") and so end a merchant name.
+const NEXT_FIELD = String.raw`(?:fecha|hora|monto|valor|importe|no\.|n[uú]mero|m[eé]todo|tarjeta|ciudad|referencia|autorizaci[oó]n|date|amount|card)`;
+
 const MERCHANT_PATTERNS: RegExp[] = [
   /(?:comercio|establecimiento|merchant|beneficiario|concepto|destinatario)\s*[:：]\s*\|?\s*([^\n|]{2,60})/i,
+  // Table layout without a colon: "Comercio Uber Trip Fecha ..." (RappiCard)
+  new RegExp(
+    String.raw`\b(?:[Cc]omercio|COMERCIO|[Ee]stablecimiento|ESTABLECIMIENTO)\s+([A-Z0-9][^\n|]{1,59}?)(?=\s+${NEXT_FIELD}\b|\s*[\n|]|\s*$)`,
+    "i",
+  ),
+  // "... Aprobada por $ 184.680,00 de TIENDAS ARA FLORIDABLANCACO" (PayCash)
+  /(?:[Aa]probad[ao]|APROBAD[AO]|[Cc]ompra|COMPRA|[Pp]ago|PAGO|[Cc]argo|CARGO)\b[^\n]{0,60}?\d[\d.,]*\s+de\s+([A-Z0-9][A-Z0-9 &'*.\-]{1,50}?)(?=\s*$|\s*[\n,|]|\s+(?:con|el|en|por)\b)/m,
   /(?:compra|pago|cargo|purchase|payment|spent|paid)\b[^\n]{0,60}?\b(?:en|at|a|to)\s+([A-Z0-9][^\n,.|]{1,50}?)(?=\s+(?:con|with|por|for|el|on|de\s+\d|por\s+importe)\b|[\n,.|]|\s*$)/i,
   /(?:en|at)\s+([A-Z][A-Z0-9 &'*.\-]{2,40})(?=[\n,.|]|\s+(?:con|with|el|on)\b)/,
 ];
@@ -76,6 +94,8 @@ const CARD_PATTERNS: RegExp[] = [
   /(?:terminada|terminado|acabada|finalizada)\s+en\s+\D{0,4}(\d{4})/i,
   /(?:ending|ending in|ends in)\s+\D{0,4}(\d{4})/i,
   /[*•xX]{2,}\s?(\d{4})\b/,
+  // A single star, as RappiCard writes it: "Método de pago *1854"
+  /(?:^|[\s:(])\*\s?(\d{4})\b/,
 ];
 
 export function htmlToText(html: string): string {
@@ -130,6 +150,8 @@ export function parseLocalizedNumber(raw: string): number | null {
 interface AmountMatch {
   amount: number;
   currency?: string;
+  /** Written with a bare "$" (see AMBIGUOUS_SYMBOL) */
+  ambiguous?: boolean;
   index: number;
 }
 
@@ -165,11 +187,17 @@ export function findAmounts(text: string): AmountMatch[] {
       if (seen.has(match.index!)) continue;
       seen.add(match.index!);
 
-      const currency = CURRENCY_SYMBOLS[currencyToken] ??
+      const ambiguous = currencyToken === AMBIGUOUS_SYMBOL;
+      const currency = (CURRENCY_SYMBOLS[currencyToken] ??
         (CURRENCY_CODES.includes(currencyToken.toUpperCase())
           ? currencyToken.toUpperCase()
-          : undefined);
-      results.push({ amount: Math.abs(amount), currency, index: match.index! });
+          : undefined)) || undefined;
+      results.push({
+        amount: Math.abs(amount),
+        currency,
+        ...(ambiguous ? { ambiguous } : {}),
+        index: match.index!,
+      });
     }
   });
 
@@ -188,6 +216,15 @@ function cleanMerchant(raw: string): string | undefined {
   if (cleaned.length < 2) return undefined;
   if (/^\d+([.,]\d+)?$/.test(cleaned)) return undefined;
   if (/^(tu|su|la|el|your|the)\s+tarjeta/i.test(cleaned)) return undefined;
+  // Dates and times are never merchants ("2026-12-20 a la hora 12:27:04")
+  if (
+    /\d{1,2}:\d{2}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4}/.test(cleaned) ||
+    /^(la hora|el d[ií]a|las?\s+\d)/i.test(cleaned) ||
+    // Prose, not a field ("el comercio de tu preferencia")
+    /^(de|del|la|el|los|las|en|y|que|donde|tu|su)\s/i.test(cleaned)
+  ) {
+    return undefined;
+  }
   return cleaned.slice(0, 60);
 }
 
@@ -243,13 +280,14 @@ export function parsePaymentEmail(input: EmailInput): ParsedPayment | null {
 
   let confidence = 0.3;
   if (looksLikePayment) confidence += 0.3;
-  if (amount.currency) confidence += 0.15;
+  if (amount.currency || amount.ambiguous) confidence += 0.15;
   if (merchant) confidence += 0.15;
   if (cardLast4) confidence += 0.1;
 
   return {
     amount: amount.amount,
     currency: amount.currency,
+    ...(amount.ambiguous ? { ambiguousCurrency: true } : {}),
     merchant,
     cardLast4,
     type: isIncome ? "income" : "expense",

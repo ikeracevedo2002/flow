@@ -13,12 +13,14 @@ import {
   MODELS_URL,
   parseLlmAnswer,
   parseReceiptAnswer,
+  readAccountAnswer,
   readCapabilities,
   readCategoryAnswer,
   readImages,
   receiptDate,
   SCHEMA,
   toModelInfo,
+  withAccountFields,
   withCategoryFields,
 } from "./llm_extract.ts";
 
@@ -432,4 +434,53 @@ test("categorizeWithLlm picks an existing category", async () => {
     await categorizeWithLlm({ merchant: "Zara", amount: 30 }, config, null),
     null,
   );
+});
+
+const accounts = {
+  accounts: [
+    { name: "Nubank", currency: "COP", type: "debit" },
+    { name: "People Pass", currency: "COP", type: "debit" },
+    { name: "RappiCard", currency: "COP", type: "other" },
+  ],
+  hints: [{ match: "7398", account: "People Pass" }],
+  mainCurrency: "COP",
+};
+
+test("e-mail extraction tells the model the accounts and reads them back", async () => {
+  const calls = mockFetch(() =>
+    reply(JSON.stringify({
+      ...JSON.parse(goodAnswer),
+      account: "people pass",
+      kind: "purchase",
+    }))
+  );
+  const result = await extractWithLlm(email, config, [], null, accounts);
+  assert.equal(result?.account, "People Pass");
+  assert.equal(result?.kind, "purchase");
+  const sent = JSON.stringify(calls[0].body);
+  assert.ok(sent.includes("RappiCard"));
+  assert.ok(sent.includes("7398"));
+  assert.ok(sent.includes("bare"));
+  assert.ok(sent.includes("own_transfer"));
+});
+
+test("account answers keep only the user's accounts and known kinds", () => {
+  assert.deepEqual(
+    readAccountAnswer('{"account":"Bancolombia","kind":"weird"}', accounts),
+    {},
+  );
+  assert.deepEqual(
+    readAccountAnswer('{"account":"nubank","kind":"own_transfer"}', accounts),
+    { account: "Nubank", kind: "own_transfer" },
+  );
+  assert.deepEqual(readAccountAnswer('{"account":"Nubank"}', null), {});
+});
+
+test("schema gets account fields only with accounts", () => {
+  assert.equal(withAccountFields(SCHEMA, null), SCHEMA);
+  const schema = withAccountFields(SCHEMA, accounts) as {
+    required: string[];
+  };
+  assert.ok(schema.required.includes("account"));
+  assert.ok(schema.required.includes("kind"));
 });

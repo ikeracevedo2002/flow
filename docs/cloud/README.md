@@ -201,7 +201,8 @@ Si actualizas desde una versión anterior, vuelve a copiar `FlowGmailSync.gs` (s
 ## Reglas de importación (web › Pagos automáticos)
 
 - **Cuenta por defecto** para pagos sin cuenta.
-- **Tarjeta → cuenta**: `"BBVA Visa"` o `"1234"` (últimos dígitos) → cuenta de Flow.
+- **Tarjeta → cuenta**: `"BBVA Visa"` o `"1234"` (últimos dígitos) → cuenta de Flow. También acepta el remitente del correo (`"paycash.com.co"` → People Pass) para bancos que no muestran la tarjeta. La IA recibe estas pistas y tus cuentas para elegir la cuenta, y no importa como gasto lo que solo mueve tu propia plata (transferencias entre tus cuentas, pagos de tus tarjetas).
+- Un `$` sin más no es dólar: en Colombia, México, Argentina, Chile… es la moneda local, así que se usa la de la cuenta. Solo `US$`/`USD` cuentan como dólares.
 - **Comercio → categoría**: `"mercadona"` → *Supermercado*.
 - **Marcar como pendientes**: las transacciones importadas llegan como *pendientes* para que las confirmes (en la app: *Transacciones pendientes*; en la web: *Por revisar*). Las pendientes no cuentan en el saldo.
 - **Ventana anti-duplicados**: un pago con el mismo importe dentro de esa ventana que aún no venga de la misma fuente se considera el mismo (Apple Pay + e-mail del banco, o uno que hayas apuntado a mano).

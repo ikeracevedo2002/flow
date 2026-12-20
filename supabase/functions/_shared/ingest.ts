@@ -3,6 +3,7 @@
 // shows up on every synced device and on the web app.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import {
+  type AccountContext,
   type AiCapabilities,
   categorizeWithLlm,
   type CategoryContext,
@@ -25,6 +26,8 @@ export interface PaymentInput {
   merchant?: string;
   /** Card / pass name or last 4 digits */
   card?: string;
+  /** Who sent the notification ("PayCash <notificaciones@paycash.com.co>") */
+  sender?: string;
   /** Account name or uuid */
   account?: string;
   /** Category name or uuid */
@@ -250,6 +253,54 @@ export function aiCategorizer(
     );
 }
 
+/**
+ * The user's accounts for the AI: names, currencies and which cards or
+ * senders map to them, so it can tell where a payment went and whether it
+ * only moved money between the user's own accounts.
+ */
+export async function loadAccountContext(
+  db: SupabaseClient,
+  userId: string,
+): Promise<AccountContext | null> {
+  const [accounts, settings] = await Promise.all([
+    loadEntities(db, userId, "account"),
+    loadSettings(db, userId),
+  ]);
+  return accountContextFor(accounts, settings);
+}
+
+export function accountContextFor(
+  accounts: EntityRow[],
+  settings: IngestSettings,
+): AccountContext | null {
+  const active = accounts.filter((row) => row.data.archived !== true);
+  if (active.length === 0) return null;
+  const nameOf = (key: string) =>
+    findByNameOrUuid(accounts, key)?.data.name as string | undefined;
+  const counts = new Map<string, number>();
+  for (const row of active) {
+    const currency = String(row.data.currency ?? "");
+    if (currency) counts.set(currency, (counts.get(currency) ?? 0) + 1);
+  }
+  const defaultAccount = findByNameOrUuid(
+    accounts,
+    settings.default_account_uuid ?? undefined,
+  );
+  const mainCurrency = String(defaultAccount?.data.currency ?? "") ||
+    [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return {
+    accounts: active.map((row) => ({
+      name: String(row.data.name ?? ""),
+      currency: String(row.data.currency ?? ""),
+      type: String(row.data.type ?? ""),
+    })).filter((a) => a.name),
+    hints: Object.entries(settings.card_accounts)
+      .map(([pattern, key]) => ({ match: pattern, account: nameOf(key) ?? "" }))
+      .filter((h) => h.account),
+    mainCurrency,
+  };
+}
+
 /** Names of the user's categories, for the AI to choose from. */
 export async function loadCategoryNames(
   db: SupabaseClient,
@@ -325,6 +376,21 @@ export function resolveAccount(
     // A card called like an account ("BBVA") maps to that account
     const byCardName = findByNameOrUuid(active, input.card);
     if (byCardName) return byCardName;
+  }
+
+  // "Card → account" entries may also name who sends the mail
+  // ("paycash.com.co" → People Pass): banks don't always show the card.
+  if (input.sender) {
+    const sender = normalize(input.sender);
+    for (
+      const [pattern, accountKey] of Object.entries(settings.card_accounts)
+    ) {
+      const p = normalize(pattern);
+      if (p.length >= 3 && !/^\d+$/.test(p) && sender.includes(p)) {
+        const mapped = findByNameOrUuid(accounts, accountKey);
+        if (mapped) return mapped;
+      }
+    }
   }
 
   const fallback = findByNameOrUuid(

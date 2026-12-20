@@ -68,6 +68,111 @@ export interface LlmResult {
   payment: ParsedPayment | null;
   model: string;
   category?: CategorySuggestion;
+  /** One of the user's account names, when the model could tell */
+  account?: string;
+  kind?: MovementKind;
+}
+
+/**
+ * What kind of movement an e-mail reports. Only purchases and incomes from
+ * other people are spending / income; the rest move the user's own money.
+ */
+export type MovementKind =
+  | "purchase"
+  | "income"
+  | "own_transfer"
+  | "card_payment";
+
+export const OWN_MONEY_KINDS: MovementKind[] = ["own_transfer", "card_payment"];
+
+/** The user's accounts, as the AI sees them. */
+export interface AccountContext {
+  accounts: { name: string; currency: string; type: string }[];
+  /** "Card → account" settings: a card's last digits or a sender → account */
+  hints: { match: string; account: string }[];
+  /** The currency most of the user's accounts use (for a bare "$") */
+  mainCurrency?: string;
+}
+
+const ACCOUNT_PROPERTIES = {
+  account: {
+    type: "string",
+    description:
+      "Exactly one of the user's account names (as written) that this movement belongs to, or empty if unsure",
+  },
+  kind: {
+    type: "string",
+    enum: ["purchase", "income", "own_transfer", "card_payment"],
+    description:
+      "purchase: spending at a merchant or paid to someone else. income: money from someone else (salary, refund, a person). own_transfer: money moved between two of the user's own accounts (e.g. Nu → Nequi to the user's own name, savings box withdrawals). card_payment: paying one of the user's own credit cards",
+  },
+};
+
+/** [schema] plus the account fields, when the user has accounts. */
+export function withAccountFields(
+  schema: Record<string, unknown>,
+  context: AccountContext | null,
+): Record<string, unknown> {
+  if (!context) return schema;
+  return {
+    ...schema,
+    properties: {
+      ...(schema.properties as Record<string, unknown>),
+      ...ACCOUNT_PROPERTIES,
+    },
+    required: [
+      ...(schema.required as string[]),
+      ...Object.keys(ACCOUNT_PROPERTIES),
+    ],
+  };
+}
+
+export function accountPrompt(context: AccountContext | null): string {
+  if (!context) return "";
+  const list = context.accounts
+    .map((a) => `${a.name} (${[a.type, a.currency].filter(Boolean).join(", ")})`)
+    .join("; ");
+  const hints = context.hints.length > 0
+    ? ` Known cards and senders: ${
+      context.hints.map((h) => `"${h.match}" → ${h.account}`).join("; ")
+    }.`
+    : "";
+  const currency = context.mainCurrency
+    ? ` Most of the user's money is in ${context.mainCurrency}: an amount written with a bare "$" is in ${context.mainCurrency} unless the e-mail says USD or US$.`
+    : "";
+  return `\n\nThe user's own accounts: ${list}.${hints}${currency}` +
+    ' Put the account the money left (or arrived at) in "account".' +
+    ' If the e-mail only moves money between two of these accounts, or pays one of the user\'s own credit cards, set "kind" accordingly; the user\'s own name as recipient or sender is a strong sign of that.';
+}
+
+/** Reads the account fields, keeping only one of the user's account names. */
+export function readAccountAnswer(
+  text: string,
+  context: AccountContext | null,
+): { account?: string; kind?: MovementKind } {
+  if (!context) return {};
+  let o: Record<string, unknown>;
+  try {
+    o = JSON.parse(
+      text.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, ""),
+    );
+  } catch {
+    return {};
+  }
+  const byName = new Map(
+    context.accounts.map((a) => [normalizeName(a.name), a.name]),
+  );
+  const account = typeof o?.account === "string"
+    ? byName.get(normalizeName(o.account))
+    : undefined;
+  const kinds: MovementKind[] = [
+    "purchase",
+    "income",
+    "own_transfer",
+    "card_payment",
+  ];
+  const kind = kinds.find((k) => k === o?.kind);
+  return { ...(account ? { account } : {}), ...(kind ? { kind } : {}) };
 }
 
 /** A user's AI settings. Empty models mean the defaults. */
@@ -580,6 +685,7 @@ export async function extractWithLlm(
   config: LlmConfig | null,
   images: LlmImage[] = [],
   categories: CategoryContext | null = null,
+  accounts: AccountContext | null = null,
 ): Promise<LlmResult | null> {
   const body = (email.text?.trim() || htmlToText(email.html ?? "")).slice(
     0,
@@ -593,20 +699,28 @@ export async function extractWithLlm(
     system: SYSTEM_PROMPT,
     text: `From: ${email.from ?? ""}\nSubject: ${
       email.subject ?? ""
-    }\n\n${body}${attached}${categoryPrompt(categories)}`,
+    }\n\n${body}${attached}${categoryPrompt(categories)}${
+      accountPrompt(accounts)
+    }`,
     images,
-    schema: withCategoryFields(SCHEMA, categories),
+    schema: withAccountFields(withCategoryFields(SCHEMA, categories), accounts),
     parse: (text) => {
       const answer = parseLlmAnswer(text);
-      return answer &&
-        { answer, category: readCategoryAnswer(text, categories) };
+      return answer && {
+        answer,
+        category: readCategoryAnswer(text, categories),
+        ...readAccountAnswer(text, accounts),
+      };
     },
   }, config);
   if (!result) return null;
+  const { answer, category, account, kind } = result.answer;
   return {
-    payment: toParsedPayment(result.answer.answer, email, body),
+    payment: toParsedPayment(answer, email, body),
     model: result.model,
-    category: result.answer.category,
+    category,
+    ...(account ? { account } : {}),
+    ...(kind ? { kind } : {}),
   };
 }
 
