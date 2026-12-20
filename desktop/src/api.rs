@@ -10,7 +10,7 @@ use reqwest::blocking::{Client as Http, RequestBuilder, Response};
 use serde_json::{Value, json};
 
 use crate::error::ApiError;
-use crate::model::{Json, RawRow};
+use crate::model::RawRow;
 
 /// Una operación de escritura sobre una tabla de PostgREST.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,11 +109,6 @@ impl Client {
             session: Mutex::new(None),
             listener: Mutex::new(None),
         })
-    }
-
-    /// La URL del proyecto, sin barra final.
-    pub fn url(&self) -> &str {
-        &self.base
     }
 
     /// Avisa cada vez que cambia la sesión (inicio, renovación), para guardar
@@ -226,11 +221,11 @@ impl Client {
             body["nonce"] = json!(nonce);
         }
         let result = self.authed_json(|c| c.http.put(c.url_for("/auth/v1/user")), Some(&body))?;
-        if let Some(mut session) = self.session() {
-            if let Some(user) = result.get("identities").and_then(Value::as_array) {
-                session.user.providers = providers_of(user, &result);
-                *lock(&self.session) = Some(session);
-            }
+        if let Some(mut session) = self.session()
+            && let Some(user) = result.get("identities").and_then(Value::as_array)
+        {
+            session.user.providers = providers_of(user, &result);
+            *lock(&self.session) = Some(session);
         }
         Ok(())
     }
@@ -387,10 +382,10 @@ fn providers_of(identities: &[Value], user: &Value) -> Vec<String> {
         .filter_map(|i| i.get("provider").and_then(Value::as_str))
         .map(str::to_owned)
         .collect();
-    if providers.is_empty() {
-        if let Some(list) = user.pointer("/app_metadata/providers").and_then(Value::as_array) {
-            providers = list.iter().filter_map(Value::as_str).map(str::to_owned).collect();
-        }
+    if providers.is_empty()
+        && let Some(list) = user.pointer("/app_metadata/providers").and_then(Value::as_array)
+    {
+        providers = list.iter().filter_map(Value::as_str).map(str::to_owned).collect();
     }
     providers
 }
@@ -425,14 +420,6 @@ fn parse_session(body: &Value) -> Result<Session, ApiError> {
 /// Filas de `sync_entities` de una respuesta de PostgREST.
 pub fn parse_rows(value: &Value) -> Result<Vec<RawRow>, ApiError> {
     serde_json::from_value(value.clone()).map_err(|e| ApiError::Decode(e.to_string()))
-}
-
-/// Un objeto JSON, o vacío.
-pub fn object(value: Value) -> Json {
-    match value {
-        Value::Object(map) => map,
-        _ => Json::new(),
-    }
 }
 
 #[cfg(test)]

@@ -89,10 +89,11 @@ impl TxPage {
 
     fn rows(&mut self, store: &Arc<CloudStore>) -> Arc<Vec<Row>> {
         let key = Arc::as_ptr(store) as usize;
-        if let Some(cache) = &self.cache {
-            if cache.store == key && cache.query == self.query {
-                return cache.rows.clone();
-            }
+        if let Some(cache) = &self.cache
+            && cache.store == key
+            && cache.query == self.query
+        {
+            return cache.rows.clone();
         }
         let rows = Arc::new(self.query.apply(store, store.transactions()));
         self.cache = Some(Cache { store: key, query: self.query.clone(), rows: rows.clone() });
@@ -190,9 +191,9 @@ impl TableDelegate for Rows<'_> {
 
 /// «Apple Pay», «E-mail» o «Importada».
 fn source_label(tx: &crate::model::CloudRow) -> String {
-    if tx.from_apple_pay() {
+    if tx.via_apple_pay() {
         tr("source.applePay")
-    } else if tx.from_email() {
+    } else if tx.via_email() {
         tr("source.email")
     } else {
         tr("source.auto")
@@ -252,11 +253,11 @@ impl Main {
         if response.sort_changed {
             self.apply_table_sort();
         }
-        if let Some(row) = response.activated {
-            if let Some(tx) = rows.get(row) {
-                let uuid = tx.uuid.clone();
-                self.open_edit_transaction(&uuid);
-            }
+        if let Some(row) = response.activated
+            && let Some(tx) = rows.get(row)
+        {
+            let uuid = tx.uuid.clone();
+            self.open_edit_transaction(&uuid);
         }
     }
 
@@ -297,10 +298,8 @@ impl Main {
                         .width(170.0),
                 )
                 .changed();
-            if changed {
-                if let Some(period) = period {
-                    self.tx.set_period(period);
-                }
+            if changed && let Some(period) = period {
+                self.tx.set_period(period);
             }
             let accounts = self.store.accounts();
             ui.add(
@@ -398,15 +397,13 @@ impl Main {
                         .width(190.0),
                 )
                 .changed();
-            if changed {
-                if let Some(choice) = choice {
-                    let category = (choice != NO_CATEGORY).then_some(choice);
-                    self.submit(
-                        Job::SetCategory { uuids: selected.to_vec(), category },
-                        Waiting::Toast("tx.categoryChanged"),
-                    );
-                    self.tx.table.selection.clear();
-                }
+            if changed && let Some(choice) = choice {
+                let category = (choice != NO_CATEGORY).then_some(choice);
+                self.submit(
+                    Job::SetCategory { uuids: selected.to_vec(), category },
+                    Waiting::Toast("tx.categoryChanged"),
+                );
+                self.tx.table.selection.clear();
             }
             if ui
                 .add(

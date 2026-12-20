@@ -5,6 +5,7 @@
 //! que la fuente reducida repite cada glifo en el plano privado 15
 //! (`U+F0000 + código`): las constantes de [`glyph`] usan esos códigos, que
 //! pueden ir dentro de cualquier texto sin chocar con nada.
+#![allow(dead_code)]
 
 /// Los glifos de la interfaz.
 pub mod glyph {

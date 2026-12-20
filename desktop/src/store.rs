@@ -103,11 +103,13 @@ impl CloudStore {
     }
 
     /// Cursor de la última revisión descargada.
+    #[cfg(test)]
     pub fn cursor(&self) -> i64 {
         self.cursor
     }
 
     /// Carga filas sin servidor, para demos y pruebas.
+    #[cfg(test)]
     pub fn load(&mut self, rows: impl IntoIterator<Item = CloudRow>) {
         for row in rows {
             self.cursor = self.cursor.max(row.rev);

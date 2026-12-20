@@ -14,6 +14,7 @@ use crate::i18n::{self, Lang, tr};
 use crate::store::CloudStore;
 use crate::theme;
 use crate::ui::accounts::AccountsPage;
+use crate::ui::automation::{AutomationPage, CreatedToken};
 use crate::ui::dialogs::Modal;
 use crate::ui::transactions::TxPage;
 use crate::worker::{Done, Event, Failure, Job, REFRESH_EVERY, Worker};
@@ -27,11 +28,13 @@ pub enum Page {
     Transactions,
     /// Cuentas y categorías.
     Accounts,
+    /// Pagos automáticos.
+    Automation,
 }
 
 impl Page {
     /// Todas, en el orden de la barra lateral.
-    pub const ALL: [Page; 3] = [Page::Overview, Page::Transactions, Page::Accounts];
+    pub const ALL: [Page; 4] = [Page::Overview, Page::Transactions, Page::Accounts, Page::Automation];
 
     /// Clave de traducción del título.
     pub fn label_key(self) -> &'static str {
@@ -39,6 +42,7 @@ impl Page {
             Page::Overview => "overview",
             Page::Transactions => "transactions",
             Page::Accounts => "accountsAndCategories",
+            Page::Automation => "automation",
         }
     }
 }
@@ -52,6 +56,18 @@ pub enum Waiting {
     Toast(&'static str),
     /// El resultado de actualizar un saldo.
     Balance(String),
+    /// Los datos de Pagos automáticos.
+    Ingest,
+    /// Los ajustes de la IA.
+    Ai,
+    /// Un cambio de la IA: avisa con este texto y recarga.
+    AiSave(&'static str),
+    /// El catálogo de modelos.
+    Models,
+    /// Un token que se está creando.
+    Token,
+    /// Recarga los datos de Pagos automáticos al terminar.
+    Reload,
 }
 
 /// Por qué se sale de la ventana principal.
@@ -102,9 +118,17 @@ pub struct Main {
     pub tx: TxPage,
     /// Estado de Cuentas y categorías.
     pub accounts: AccountsPage,
+    /// Estado de Pagos automáticos.
+    pub automation: AutomationPage,
     /// Si hay que salir.
     pub exit: Option<Exit>,
     start_modal: Option<String>,
+    /// Las notificaciones del sistema, si hay.
+    pub notifier: Option<Arc<fastframe_notifications::Client>>,
+    notice: Option<fastframe_notifications::Handle>,
+    known_pending: Option<std::collections::HashSet<String>>,
+    /// La ventana está oculta (en la bandeja).
+    pub hidden: bool,
     was_focused: bool,
     last_focus_refresh: Instant,
 }
@@ -137,8 +161,13 @@ impl Main {
             sync: SyncState::default(),
             tx: TxPage::default(),
             accounts: AccountsPage::default(),
+            automation: AutomationPage { tab: tab_from_env(), ..AutomationPage::default() },
             exit: None,
             start_modal: std::env::var("FLOW_START_MODAL").ok(),
+            notifier: None,
+            notice: None,
+            known_pending: None,
+            hidden: false,
             was_focused: true,
             last_focus_refresh: Instant::now(),
         }
@@ -149,6 +178,7 @@ impl Main {
         let page = match std::env::var("FLOW_START_PAGE").as_deref() {
             Ok("transactions") => Page::Transactions,
             Ok("accounts") => Page::Accounts,
+            Ok("automation") => Page::Automation,
             _ => Page::Overview,
         };
         (page, ())
@@ -225,19 +255,36 @@ impl Main {
         }
     }
 
+    /// Avisa con una notificación del sistema de los pagos importados que
+    /// acaban de llegar para revisar (si la ventana no se está viendo).
+    fn notify_new_payments(&mut self) {
+        let (lines, known) = new_pending_payments(&self.store, self.known_pending.as_ref());
+        self.known_pending = Some(known);
+        if lines.is_empty() || (self.was_focused && !self.hidden) {
+            return;
+        }
+        if let Some(notifier) = &self.notifier {
+            self.notice = crate::desktop::notify_payments(notifier, &lines);
+        }
+    }
+
     // ---- Ciclo de dibujado ------------------------------------------------
 
     /// Procesa lo que llegó del hilo de fondo.
-    fn poll(&mut self) {
+    pub fn poll(&mut self) {
         while let Ok(event) = self.worker.events.try_recv() {
             match event {
                 Event::Store(store) => {
                     self.store = store;
                     self.open_start_modal();
+                    self.notify_new_payments();
                 }
                 Event::Synced => {
                     self.sync.last_ok = Some(Instant::now());
                     self.sync.error = None;
+                    if self.page == Page::Automation && self.automation.loaded {
+                        self.submit(Job::LoadIngest, Waiting::Ingest);
+                    }
                 }
                 Event::SyncError(error) => self.sync.error = Some(error),
                 Event::SignedOut => self.exit = Some(Exit::Expired),
@@ -273,6 +320,63 @@ impl Main {
                 }
             }
             (Waiting::Toast(_), Err(failure)) => self.toast_error(Self::failure_text(&failure)),
+            (Waiting::Ingest, Ok(Done::Ingest { settings, tokens, events })) => {
+                self.automation.settings = settings;
+                self.automation.tokens = tokens;
+                self.automation.events = events;
+                self.automation.loaded = true;
+                self.automation.error = None;
+            }
+            (Waiting::Ingest, Err(failure)) => {
+                self.automation.error = Some(Self::failure_text(&failure));
+            }
+            (Waiting::Ai, Ok(Done::Ai(settings))) => {
+                self.automation.ai.model =
+                    Some(settings.model.clone().unwrap_or_else(|| crate::ai::DEFAULT_MODEL.to_owned()));
+                self.automation.ai.fallback = Some(
+                    settings
+                        .fallback_model
+                        .clone()
+                        .unwrap_or_else(|| crate::ai::DEFAULT_FALLBACK_MODEL.to_owned()),
+                );
+                self.automation.ai.settings = Some(settings);
+            }
+            (Waiting::Ai, Err(_)) => {
+                // Sin la migración de IA la pestaña queda vacía; no es un error de la pantalla.
+                self.automation.ai.settings.get_or_insert_with(Default::default);
+            }
+            (Waiting::AiSave(key), result) => {
+                match result {
+                    Ok(_) => self.toast(tr(key)),
+                    Err(failure) => self.toast_error(Self::failure_text(&failure)),
+                }
+                self.submit(Job::LoadAi, Waiting::Ai);
+            }
+            (Waiting::Models, Ok(Done::Models(models))) => {
+                self.automation.ai.models = models;
+                self.automation.ai.models_loading = false;
+            }
+            (Waiting::Models, Err(failure)) => {
+                self.automation.ai.models_loading = false;
+                self.automation.ai.models_error = Some(Self::failure_text(&failure));
+            }
+            (Waiting::Token, Ok(Done::Token { token, kind })) => {
+                self.modal = Some(Modal::TokenCreated(Box::new(CreatedToken { token, kind })));
+                self.submit(Job::LoadIngest, Waiting::Ingest);
+            }
+            (Waiting::Token, Err(failure)) => {
+                let text = Self::failure_text(&failure);
+                if let Some(modal) = self.modal.as_mut() {
+                    modal.fail(text);
+                }
+            }
+            (Waiting::Reload, result) => {
+                if let Err(failure) = result {
+                    self.toast_error(Self::failure_text(&failure));
+                }
+                self.submit(Job::LoadIngest, Waiting::Ingest);
+            }
+            (_, Ok(_)) => {}
         }
     }
 
@@ -297,5 +401,68 @@ impl Main {
         Notifications::show(&ctx);
         // La hora de «última sincronización» y los avisos se mueven solos.
         ctx.request_repaint_after(Duration::from_secs(1));
+    }
+}
+
+/// Los pagos importados y pendientes que no estaban en `known`, descritos en
+/// una línea («Mercadona · -42,10 €»), y el conjunto actual de pendientes.
+/// Con `known` vacío (la primera descarga) no hay nada nuevo.
+pub fn new_pending_payments(
+    store: &CloudStore,
+    known: Option<&std::collections::HashSet<String>>,
+) -> (Vec<String>, std::collections::HashSet<String>) {
+    let pending: Vec<&crate::model::Row> =
+        store.transactions().iter().filter(|tx| tx.is_pending() && tx.is_auto_imported()).collect();
+    let current = pending.iter().map(|tx| tx.uuid.clone()).collect();
+    let lines = known.map_or_else(Vec::new, |known| {
+        pending
+            .iter()
+            .filter(|tx| !known.contains(&tx.uuid))
+            .map(|tx| {
+                let money = crate::format::format_money(tx.amount(), tx.currency(), i18n::lang());
+                format!("{} · {money}", tx.title())
+            })
+            .collect()
+    });
+    (lines, current)
+}
+
+/// Para capturas: `FLOW_START_TAB=rules|ai|tokens|activity`.
+fn tab_from_env() -> crate::ui::automation::Tab {
+    use crate::ui::automation::Tab;
+    match std::env::var("FLOW_START_TAB").as_deref() {
+        Ok("rules") => Tab::Rules,
+        Ok("ai") => Tab::Ai,
+        Ok("tokens") => Tab::Tokens,
+        Ok("activity") => Tab::Activity,
+        _ => Tab::Setup,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::demo::demo_entities;
+    use crate::model::CloudRow;
+
+    #[test]
+    fn only_payments_that_arrive_after_the_first_load_are_new() {
+        let mut store = CloudStore::new();
+        let rows: Vec<CloudRow> = demo_entities(chrono::Local::now())
+            .into_iter()
+            .enumerate()
+            .map(|(i, (kind, uuid, data))| CloudRow { kind, uuid, data, rev: i as i64 + 1, deleted: false })
+            .collect();
+        store.load(rows);
+        let (first, known) = new_pending_payments(&store, None);
+        assert!(first.is_empty());
+        assert!(!known.is_empty(), "la demo trae pagos pendientes importados");
+        let (again, _) = new_pending_payments(&store, Some(&known));
+        assert!(again.is_empty());
+        let mut fewer = known.clone();
+        let removed = fewer.iter().next().cloned().expect("alguno");
+        fewer.remove(&removed);
+        let (lines, _) = new_pending_payments(&store, Some(&fewer));
+        assert_eq!(lines.len(), 1);
     }
 }

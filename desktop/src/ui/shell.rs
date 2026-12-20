@@ -47,6 +47,7 @@ impl Main {
                         Page::Overview => self.overview_page(ui, &pal),
                         Page::Transactions => self.transactions_page(ui, &pal),
                         Page::Accounts => self.accounts_page(ui, &pal),
+                        Page::Automation => self.automation_page(ui, &pal),
                     }
                 });
             });
@@ -86,6 +87,7 @@ impl Main {
                 Page::Overview => glyph::SPACE_DASHBOARD,
                 Page::Transactions => glyph::RECEIPT_LONG,
                 Page::Accounts => glyph::ACCOUNT_BALANCE_WALLET,
+                Page::Automation => glyph::BOLT,
             };
             let badge = (page == Page::Transactions && pending > 0).then_some(pending);
             let response = nav_item(ui, pal, icon, &tr(page.label_key()), self.page == page, badge);
@@ -109,6 +111,12 @@ impl Main {
             .clicked()
         {
             self.exit = Some(Exit::SignOut);
+        }
+        if self.client.is_some() {
+            let label = format!("{}  {}", glyph::PASSWORD, tr("password.dialogTitle"));
+            if ui.add(Button::ghost(label).min_width(ui.available_width())).clicked() {
+                self.open_password_dialog();
+            }
         }
         ui.label(RichText::new(&self.user.email).color(pal.muted).size(12.0));
         ui.add_space(10.0);
@@ -193,6 +201,7 @@ impl Main {
                 "1" => self.page = Page::Overview,
                 "2" => self.page = Page::Transactions,
                 "3" => self.page = Page::Accounts,
+                "4" => self.page = Page::Automation,
                 "n" | "N" => self.open_new_transaction(),
                 "/" => {
                     self.page = Page::Transactions;

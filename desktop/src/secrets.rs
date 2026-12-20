@@ -21,6 +21,7 @@ impl TokenStore {
     }
 
     /// Un almacén que solo usa el archivo (pruebas, sistemas sin llavero).
+    #[cfg(test)]
     pub fn file_only(file: PathBuf) -> Self {
         Self { account: String::new(), file, use_keyring: false }
     }
@@ -54,12 +55,11 @@ impl TokenStore {
 
     /// El token guardado, si lo hay.
     pub fn load(&self) -> Option<String> {
-        if let Some(entry) = self.entry() {
-            if let Ok(token) = entry.get_password() {
-                if !token.is_empty() {
-                    return Some(token);
-                }
-            }
+        if let Some(entry) = self.entry()
+            && let Ok(token) = entry.get_password()
+            && !token.is_empty()
+        {
+            return Some(token);
         }
         let text = std::fs::read_to_string(&self.file).ok()?;
         let token = text.trim();

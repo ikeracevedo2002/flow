@@ -9,6 +9,7 @@ use egui::Context;
 use crate::api::{Client, Remote, Session, SignUp, User};
 use crate::config::{Paths, Settings};
 use crate::demo::{DEMO_USER, DemoRemote};
+use crate::desktop::{self, Desktop, TrayAction};
 use crate::error::ApiError;
 use crate::i18n::{self, tr, tr_with};
 use crate::secrets::TokenStore;
@@ -55,6 +56,10 @@ pub struct FlowApp {
     ctx: Context,
     pending_login: Option<LoginAction>,
     pending_config: Option<bool>,
+    desktop: Desktop,
+    hidden: bool,
+    quitting: bool,
+    tray_lang: crate::i18n::Lang,
 }
 
 impl FlowApp {
@@ -71,6 +76,10 @@ impl FlowApp {
             ctx: ctx.clone(),
             pending_login: None,
             pending_config: None,
+            desktop: Desktop::new(ctx),
+            hidden: false,
+            quitting: false,
+            tray_lang: i18n::lang(),
         };
         if demo {
             app.enter_demo();
@@ -89,7 +98,8 @@ impl FlowApp {
             email: "demo@example.com".to_owned(),
             providers: vec!["email".into()],
         };
-        let main = Main::new(&self.ctx, remote, None, user, self.settings.clone(), self.paths.clone());
+        let mut main = Main::new(&self.ctx, remote, None, user, self.settings.clone(), self.paths.clone());
+        main.notifier = self.desktop.notifier();
         self.stage = Stage::Main(Box::new(main));
     }
 
@@ -181,10 +191,10 @@ impl FlowApp {
         if let Stage::Main(main) = &self.stage {
             self.settings = main.settings.clone();
         }
-        if exit == Exit::SignOut {
-            if let Some(client) = self.client.clone() {
-                std::thread::spawn(move || client.sign_out());
-            }
+        if exit == Exit::SignOut
+            && let Some(client) = self.client.clone()
+        {
+            std::thread::spawn(move || client.sign_out());
         }
         self.tokens.clear();
         let mut form = self.new_login_form();
@@ -281,7 +291,52 @@ fn auth_error_text(error: &ApiError) -> String {
     }
 }
 
+impl FlowApp {
+    fn show_window(&mut self, ctx: &Context) {
+        self.hidden = false;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    fn hide_window(&mut self, ctx: &Context) {
+        self.hidden = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+    }
+}
+
 impl eframe::App for FlowApp {
+    /// Corre aunque la ventana esté oculta: bandeja, avisos y sincronización.
+    fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
+        if desktop::take_show_request() {
+            self.show_window(ctx);
+        }
+        for action in self.desktop.tray_actions() {
+            match action {
+                TrayAction::Show => self.show_window(ctx),
+                TrayAction::Toggle if self.hidden => self.show_window(ctx),
+                TrayAction::Toggle => self.hide_window(ctx),
+                TrayAction::Quit => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+        // Cerrar la ventana la guarda en la bandeja si hay una.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.quitting && self.desktop.has_tray() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.hide_window(ctx);
+        }
+        if i18n::lang() != self.tray_lang {
+            self.tray_lang = i18n::lang();
+            self.desktop.relabel();
+        }
+        if let Stage::Main(main) = &mut self.stage {
+            main.hidden = self.hidden;
+            main.poll();
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_auth();
         let mut exit = None;

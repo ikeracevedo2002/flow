@@ -132,10 +132,10 @@ pub fn parse_icon(code: &str) -> Glyph {
         if let Some(c) = u32::from_str_radix(hex.trim(), 16).ok().and_then(char::from_u32) {
             return Glyph::Symbol(c);
         }
-    } else if let Some(rest) = code.strip_prefix("CharacterFlowIcon:") {
-        if !rest.is_empty() {
-            return Glyph::Emoji(rest.to_owned());
-        }
+    } else if let Some(rest) = code.strip_prefix("CharacterFlowIcon:")
+        && !rest.is_empty()
+    {
+        return Glyph::Emoji(rest.to_owned());
     }
     Glyph::None
 }
@@ -174,29 +174,6 @@ pub fn has_glyph(ctx: &Context, c: char) -> bool {
     ctx.fonts_mut(|fonts| fonts.has_glyph(&crate::symbols::font(14.0), c))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn icon_codes_parse() {
-        assert_eq!(
-            parse_icon("IconFlowIcon:MaterialSymbolsRounded,material_symbols_icons_flow,e850"),
-            Glyph::Symbol('\u{e850}')
-        );
-        assert_eq!(parse_icon("CharacterFlowIcon:🍕"), Glyph::Emoji("🍕".into()));
-        assert_eq!(parse_icon(""), Glyph::None);
-    }
-
-    #[test]
-    fn entity_colors_are_stable_and_grey_without_uuid() {
-        assert_eq!(entity_color(None), Color32::from_rgb(0x8A, 0x8A, 0x8A));
-        assert_eq!(entity_color(Some("abc")), entity_color(Some("abc")));
-        // "a" = 97 -> 97 % 12 = 1 -> 2E86DE
-        assert_eq!(entity_color(Some("a")), Color32::from_rgb(0x2E, 0x86, 0xDE));
-    }
-}
-
 /// El logotipo, decodificado una vez y guardado como textura.
 pub fn logo(ctx: &Context) -> Option<egui::TextureHandle> {
     let id = egui::Id::unique("flow-logo");
@@ -221,4 +198,27 @@ pub fn window_icon() -> Option<egui::IconData> {
     Some(egui::IconData { width: rgba.width(), height: rgba.height(), rgba: rgba.into_raw() })
 }
 
-const LOGO_PNG: &[u8] = include_bytes!("../assets/flow.png");
+pub const LOGO_PNG: &[u8] = include_bytes!("../assets/flow.png");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icon_codes_parse() {
+        assert_eq!(
+            parse_icon("IconFlowIcon:MaterialSymbolsRounded,material_symbols_icons_flow,e850"),
+            Glyph::Symbol('\u{e850}')
+        );
+        assert_eq!(parse_icon("CharacterFlowIcon:🍕"), Glyph::Emoji("🍕".into()));
+        assert_eq!(parse_icon(""), Glyph::None);
+    }
+
+    #[test]
+    fn entity_colors_are_stable_and_grey_without_uuid() {
+        assert_eq!(entity_color(None), Color32::from_rgb(0x8A, 0x8A, 0x8A));
+        assert_eq!(entity_color(Some("abc")), entity_color(Some("abc")));
+        // "a" = 97 -> 97 % 12 = 1 -> 2E86DE
+        assert_eq!(entity_color(Some("a")), Color32::from_rgb(0x2E, 0x86, 0xDE));
+    }
+}

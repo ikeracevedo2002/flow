@@ -57,7 +57,11 @@ impl Settings {
         if !chosen.is_empty() {
             return chosen.trim_end_matches('/').to_owned();
         }
-        option_env!("FLOW_CLOUD_URL").unwrap_or(DEFAULT_CLOUD_URL).trim_end_matches('/').to_owned()
+        option_env!("FLOW_CLOUD_URL")
+            .filter(|url| !url.trim().is_empty())
+            .unwrap_or(DEFAULT_CLOUD_URL)
+            .trim_end_matches('/')
+            .to_owned()
     }
 
     /// La clave efectiva: la guardada o la de compilación (puede ser vacía).

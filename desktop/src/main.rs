@@ -1,11 +1,15 @@
 //! Flow para escritorio: la misma app de finanzas personales que la web y el
 //! móvil, escrita entera en Rust con egui y fastframe.
 
+#![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
+
+mod ai;
 mod analytics;
 mod api;
 mod app;
 mod config;
 mod demo;
+mod desktop;
 mod error;
 mod format;
 mod i18n;
@@ -30,6 +34,11 @@ fn main() -> eframe::Result {
     let settings = Settings::load(&paths.settings_file());
     i18n::set_lang(settings.effective_lang());
     let demo = std::env::args().any(|arg| arg == "--demo") || std::env::var_os("FLOW_DEMO").is_some();
+    // Una sola ventana: si ya hay otra copia, se le pide que se muestre y se sale.
+    let _guard = match desktop::claim_instance(demo) {
+        desktop::Instance::First(guard) => guard,
+        desktop::Instance::AlreadyRunning => return Ok(()),
+    };
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Flow")

@@ -266,6 +266,7 @@ pub const EXTRA_CATEGORY_ICONS: &[u32] = &[
     0xf05b, // sell_rounded
 ];
 
+#[allow(dead_code)]
 /// Monedas habituales primero en el selector; se puede escribir cualquier código ISO.
 pub const COMMON_CURRENCIES: &[&str] = &[
     "EUR", "USD", "GBP", "MXN", "COP", "ARS", "CLP", "PEN", "BRL", "UYU", "BOB", "PYG", "VES", "DOP", "GTQ",

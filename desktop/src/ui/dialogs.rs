@@ -11,8 +11,10 @@ use crate::model::{CloudRow, Row};
 use crate::presets::{ACCOUNT_ICONS, category_icons, emoji_icon_code, glyph_icon_code};
 use crate::store::{AccountSpec, CloudStore, TransactionSpec};
 use crate::theme::{self, Glyph, Palette, palette};
+use crate::ui::automation::{CreatedToken, TokenForm};
 use crate::ui::common::{error_text, field, muted};
 use crate::ui::main::{Main, Waiting};
+use crate::ui::password::PasswordForm;
 use crate::worker::{Done, Job, YieldEdit};
 
 /// Estado común de un formulario.
@@ -38,6 +40,12 @@ pub enum Modal {
     Category(Box<CategoryForm>),
     /// Actualizar el saldo de una cuenta.
     Balance(Box<BalanceForm>),
+    /// Crear un token de acceso.
+    CreateToken(Box<TokenForm>),
+    /// Un token recién creado.
+    TokenCreated(Box<CreatedToken>),
+    /// Crear o cambiar la contraseña.
+    Password(Box<PasswordForm>),
 }
 
 impl Modal {
@@ -55,6 +63,9 @@ impl Modal {
             Modal::Account(form) => &mut form.state,
             Modal::Category(form) => &mut form.state,
             Modal::Balance(form) => &mut form.state,
+            Modal::CreateToken(form) => &mut form.state,
+            Modal::Password(form) => &mut form.state,
+            Modal::TokenCreated(_) => return,
         };
         state.busy = false;
         state.error = Some(text);
@@ -447,6 +458,9 @@ impl Main {
             Modal::Account(form) => self.account_dialog(ctx, &pal, form),
             Modal::Category(form) => self.category_dialog(ctx, &pal, form),
             Modal::Balance(form) => self.balance_dialog(ctx, &pal, form),
+            Modal::CreateToken(form) => self.token_dialog(ctx, &pal, form),
+            Modal::TokenCreated(created) => self.token_created_dialog(ctx, &pal, created),
+            Modal::Password(form) => self.password_dialog(ctx, &pal, form),
         };
         // Si el diálogo abrió otro (o ya se cerró por una respuesta), manda el nuevo.
         if keep && self.modal.is_none() {
@@ -637,10 +651,10 @@ fn tx_body(ui: &mut Ui, pal: &Palette, store: &CloudStore, form: &mut TxForm) {
         );
     });
     let mut accounts: Vec<Row> = store.active_accounts();
-    if let Some(current) = store.live("account", form.account.as_deref()) {
-        if !accounts.iter().any(|a| a.uuid == current.uuid) {
-            accounts.push(current.clone());
-        }
+    if let Some(current) = store.live("account", form.account.as_deref())
+        && !accounts.iter().any(|a| a.uuid == current.uuid)
+    {
+        accounts.push(current.clone());
     }
     field(ui, pal, &tr("account"), |ui| {
         ui.add(

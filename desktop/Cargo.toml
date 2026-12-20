@@ -21,6 +21,9 @@ fastframe-text = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
 fastframe-dirs = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
 fastframe-file = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
 fastframe-log = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-tray = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-notifications = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
+fastframe-instance = { git = "https://github.com/crmne/fastframe", tag = "v0.20.0" }
 
 # Red: cliente HTTP bloqueante que se usa siempre desde un hilo de fondo.
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }

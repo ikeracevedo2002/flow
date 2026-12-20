@@ -139,12 +139,12 @@ impl CloudRow {
     }
 
     /// Llegó por Apple Pay.
-    pub fn from_apple_pay(&self) -> bool {
+    pub fn via_apple_pay(&self) -> bool {
         self.extra_tags().contains(&"ingest:source:apple_pay")
     }
 
     /// Llegó por e-mail.
-    pub fn from_email(&self) -> bool {
+    pub fn via_email(&self) -> bool {
         self.extra_tags().contains(&"ingest:source:email")
     }
 

@@ -25,6 +25,7 @@ struct State {
     settings: Option<Value>,
     tokens: Vec<Value>,
     events: Vec<Value>,
+    llm_key: Option<String>,
     /// Llamadas hechas (nombre del RPC o `tabla:operación`), para las pruebas.
     calls: Vec<String>,
 }
@@ -66,6 +67,7 @@ impl DemoRemote {
     }
 
     /// Simula que otro dispositivo cambió una entidad: sube su `rev`.
+    #[cfg(test)]
     pub fn external_update(&self, kind: &str, uuid: &str, data: Json) {
         let mut state = self.lock();
         let rev = state.next_rev;
@@ -79,6 +81,7 @@ impl DemoRemote {
         }
     }
 
+    #[cfg(test)]
     /// Los nombres de las llamadas hechas hasta ahora.
     pub fn calls(&self) -> Vec<String> {
         self.lock().calls.clone()
@@ -209,6 +212,14 @@ impl Remote for DemoRemote {
             "push_changes" => Ok(Self::push_changes(&mut state, body)),
             "accrue_my_yields" => Ok(json!(0)),
             "set_account_balance" => Self::set_balance(&mut state, body),
+            "llm_api_key_hint" => Ok(state.llm_key.as_ref().map_or(Value::Null, |key| {
+                json!(key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect::<String>())
+            })),
+            "set_llm_api_key" => {
+                let key = body["api_key"].as_str().unwrap_or("").to_owned();
+                state.llm_key = (!key.is_empty()).then_some(key);
+                Ok(Value::Null)
+            }
             "create_ingest_token" | "create_access_token" => {
                 let token = format!("flw_demo{:04}", state.tokens.len());
                 let scopes = body.get("token_scopes").cloned().unwrap_or(json!(["ingest"]));
@@ -237,7 +248,14 @@ impl Remote for DemoRemote {
                 }
             }
             ("yield_rates", _) => state.rates.insert(0, body.clone()),
-            ("ingest_settings", _) => state.settings = Some(body.clone()),
+            ("ingest_settings", _) => {
+                // Como el upsert de PostgREST: solo cambian las columnas que llegan.
+                let mut merged = state.settings.clone().unwrap_or_else(|| json!({}));
+                if let (Some(current), Some(patch)) = (merged.as_object_mut(), body.as_object()) {
+                    current.extend(patch.clone());
+                }
+                state.settings = Some(merged);
+            }
             ("ingest_tokens", Write::Update) => {
                 let id = filter_param(query, "id").and_then(|v| v.strip_prefix("eq.")).unwrap_or("");
                 for token in state.tokens.iter_mut().filter(|t| t["id"] == id) {
@@ -265,7 +283,7 @@ pub fn demo_entities(now: chrono::DateTime<Local>) -> Vec<(String, String, Json)
             preset.uuid.into(),
             obj(json!({
                 "uuid": preset.uuid, "name": preset.es, "currency": "EUR", "iconCode": glyph_icon_code(preset.icon),
-                "type": if preset.exclude_from_total { "savings" } else if order == 1 { "debit" } else { "debit" },
+                "type": if preset.exclude_from_total { "savings" } else { "debit" },
                 "excludeFromTotalBalance": preset.exclude_from_total, "archived": false, "sortOrder": order,
                 "createdDate": iso_utc(Utc::now()), "creditLimit": null, "colorSchemeName": null,
             })),

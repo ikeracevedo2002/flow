@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::ai::{self, AiSettings, Capability, ModelInfo};
 use crate::api::Remote;
 use crate::error::{ApiError, StoreError};
 use crate::i18n::Lang;
@@ -100,6 +101,28 @@ pub enum Job {
     },
     /// Revocar un token.
     RevokeToken(String),
+    /// Cargar los ajustes de la IA.
+    LoadAi,
+    /// Guardar la API key (vacía = quitarla).
+    SaveAiKey(String),
+    /// Activar o desactivar una capacidad de la IA.
+    SaveAiCapability {
+        /// Ajustes actuales (para no pisar las otras capacidades).
+        current: AiSettings,
+        /// La capacidad.
+        capability: Capability,
+        /// Activada.
+        enabled: bool,
+    },
+    /// Guardar los modelos de la IA.
+    SaveAiModels {
+        /// Principal.
+        model: Option<String>,
+        /// Respaldo.
+        fallback: Option<String>,
+    },
+    /// Descargar el catálogo de modelos.
+    FetchModels,
 }
 
 /// El resultado de un [`Job`].
@@ -118,6 +141,10 @@ pub enum Done {
         /// Actividad reciente.
         events: Vec<Value>,
     },
+    /// Los ajustes de la IA.
+    Ai(AiSettings),
+    /// El catálogo de modelos.
+    Models(Vec<ModelInfo>),
     /// Un token recién creado (único momento en que se ve).
     Token {
         /// El texto `flw_…`.
@@ -360,6 +387,15 @@ pub fn execute(store: &mut CloudStore, remote: &dyn Remote, job: Job) -> Result<
             return Ok(Done::Token { token, kind });
         }
         Job::RevokeToken(id) => revoke_ingest_token(remote, &id)?,
+        Job::LoadAi => return Ok(Done::Ai(ai::load(remote)?)),
+        Job::SaveAiKey(key) => ai::save_key(remote, &key)?,
+        Job::SaveAiCapability { current, capability, enabled } => {
+            ai::save_capability(remote, &current, capability, enabled)?;
+        }
+        Job::SaveAiModels { model, fallback } => {
+            ai::save_models(remote, model.as_deref(), fallback.as_deref())?;
+        }
+        Job::FetchModels => return Ok(Done::Models(ai::fetch_models()?)),
     }
     Ok(Done::Ok)
 }
@@ -463,7 +499,7 @@ mod tests {
         assert_eq!(store.accounts().len(), 3);
         assert_eq!(store.categories().len(), 28);
         assert_eq!(store.accounts()[0].str("currency"), Some("COP"));
-        assert_eq!(store.accounts()[2].flag("excludeFromTotalBalance"), true);
+        assert!(store.accounts()[2].flag("excludeFromTotalBalance"));
         // Repetirlo no duplica nada.
         execute(&mut store, &remote, job()).unwrap();
         assert_eq!((store.accounts().len(), store.categories().len()), (3, 28));
