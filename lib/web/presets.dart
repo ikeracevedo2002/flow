@@ -175,6 +175,44 @@ const List<CategoryPreset> categoryPresets = [
   ), Symbols.self_care_rounded),
 ];
 
+/// Emojis offered when creating an account.
+const List<String> accountEmojis = [
+  "💳",
+  "🏦",
+  "💵",
+  "🐷",
+  "📱",
+  "💜",
+  "🏠",
+  "🚗",
+  "🏍️",
+  "📈",
+  "✈️",
+  "🎓",
+];
+
+/// Emojis offered when creating a category.
+const List<String> categoryEmojis = [
+  "🛒",
+  "🍔",
+  "☕",
+  "🚕",
+  "⛽",
+  "🏠",
+  "💡",
+  "📺",
+  "💊",
+  "🎁",
+  "👕",
+  "🎮",
+  "✈️",
+  "🐶",
+  "📚",
+  "💼",
+  "📈",
+  "🎉",
+];
+
 /// Icons offered when creating an account.
 const List<IconData> accountIcons = [
   Symbols.credit_card_rounded,

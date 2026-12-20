@@ -3,6 +3,7 @@ import "package:flow/web/format.dart";
 import "package:flow/web/pages/transaction_dialog.dart";
 import "package:flow/web/web_strings.dart";
 import "package:flow/web/web_theme.dart";
+import "package:flow/web/widgets/entity_avatar.dart";
 import "package:flutter/material.dart";
 
 enum _Filter { all, pending, automatic }
@@ -58,7 +59,9 @@ class _TransactionsPageState extends State<TransactionsPage> {
           ),
         );
       }
-      children.add(TransactionTile(store: widget.store, tx: tx));
+      children.add(
+        TransactionTile(store: widget.store, tx: tx, showDate: false),
+      );
     }
 
     return Column(
@@ -109,57 +112,83 @@ class TransactionTile extends StatelessWidget {
   final CloudStore store;
   final CloudRow tx;
 
-  const TransactionTile({super.key, required this.store, required this.tx});
+  /// Off under a day heading, where the date would repeat.
+  final bool showDate;
+
+  const TransactionTile({
+    super.key,
+    required this.store,
+    required this.tx,
+    this.showDate = true,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
     final CloudRow? account = store.row("account", tx.accountUuid);
     final CloudRow? category = store.row("category", tx.categoryUuid);
     final Color color = tx.isTransfer
-        ? Theme.of(context).colorScheme.onSurface
+        ? theme.colorScheme.onSurface
         : tx.amount >= 0
         ? context.flowColors.income
         : context.flowColors.expense;
 
-    final IconData icon = tx.isTransfer
-        ? Icons.swap_horiz_rounded
-        : tx.fromApplePay
+    final IconData? source = tx.fromApplePay
         ? Icons.contactless_rounded
         : tx.fromEmail
         ? Icons.mail_rounded
-        : Icons.receipt_rounded;
+        : null;
 
     return ListTile(
-      leading: Icon(icon),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16.0),
+      leading: Badge(
+        isLabelVisible: source != null,
+        backgroundColor: theme.colorScheme.surface,
+        offset: const Offset(4, 4),
+        alignment: Alignment.bottomRight,
+        label: Icon(source, size: 11.0, color: theme.colorScheme.primary),
+        child: EntityAvatar(
+          row: category,
+          size: 36.0,
+          fallbackIcon: tx.isTransfer
+              ? Icons.swap_horiz_rounded
+              : Icons.receipt_rounded,
+        ),
+      ),
       title: Text(
         tx.title.isEmpty ? "—" : tx.title,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontWeight: FontWeight.w500),
       ),
       subtitle: Text(
         [
+          if (tx.isPending) S.get("pending"),
+          category?.str("name") ??
+              (tx.isTransfer ? S.get("transfer") : S.get("noCategory")),
           account?.str("name"),
-          category?.str("name"),
-          formatDateTime(tx.transactionDate),
+          if (showDate) formatShortDate(tx.transactionDate),
         ].whereType<String>().join(" · "),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
-        spacing: 8.0,
         children: [
-          if (tx.isPending)
+          if (tx.isPending && !tx.isTransfer)
             IconButton(
               tooltip: S.get("confirm"),
+              visualDensity: VisualDensity.compact,
+              color: theme.colorScheme.primary,
               icon: const Icon(Icons.check_circle_outline_rounded),
               onPressed: () => store.confirmTransaction(tx.uuid),
             ),
           Text(
             formatMoney(tx.amount, tx.currency),
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+            style: theme.textTheme.titleSmall?.copyWith(
               color: color,
-              fontStyle: tx.isPending ? FontStyle.italic : null,
+              fontWeight: FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
         ],

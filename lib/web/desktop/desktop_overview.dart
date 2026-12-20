@@ -1,6 +1,7 @@
 import "dart:math" as math;
 
 import "package:fl_chart/fl_chart.dart";
+import "package:flow/web/accounts_view.dart";
 import "package:flow/web/analytics.dart";
 import "package:flow/web/cloud_store.dart";
 import "package:flow/web/format.dart";
@@ -14,14 +15,14 @@ import "package:intl/intl.dart";
 
 /// The desktop dashboard: headline numbers for this month, a year of income
 /// and spending, where the money went, recent activity and accounts.
-class DesktopOverview extends StatelessWidget {
+class DesktopOverview extends StatefulWidget {
   final CloudStore store;
   final VoidCallback onShowPending;
   final VoidCallback onShowTransactions;
   final ValueChanged<CloudRow> onOpenTransaction;
 
-  /// Opens the transactions of a category this month.
-  final ValueChanged<String?> onShowCategory;
+  /// Opens the transactions of a category in a month.
+  final void Function(String? categoryUuid, DateTimeRange month) onShowCategory;
 
   const DesktopOverview({
     super.key,
@@ -31,6 +32,19 @@ class DesktopOverview extends StatelessWidget {
     required this.onOpenTransaction,
     required this.onShowCategory,
   });
+
+  @override
+  State<DesktopOverview> createState() => _DesktopOverviewState();
+}
+
+class _DesktopOverviewState extends State<DesktopOverview> {
+  /// First day of the month the dashboard shows.
+  DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
+
+  /// How many months the cash flow chart covers.
+  int _chartMonths = 12;
+
+  CloudStore get store => widget.store;
 
   @override
   Widget build(BuildContext context) {
@@ -48,51 +62,82 @@ class DesktopOverview extends StatelessWidget {
     }
 
     final DateTime now = DateTime.now();
+    final DateTime thisMonthStart = DateTime(now.year, now.month);
+    final DateTimeRange range = DateTimeRange(
+      start: _month,
+      end: DateTime(_month.year, _month.month + 1),
+    );
     final String currency = primaryCurrency(store);
     final List<CloudRow> transactions = store.transactions;
     final List<MonthTotals> months = monthlyTotals(
       transactions,
       currency,
-      now: now,
+      months: _chartMonths,
+      now: _month,
     );
-    final Totals thisMonth = months.last.totals;
-    final Totals lastMonth = months[months.length - 2].totals;
+    final List<MonthTotals> lastTwo = monthlyTotals(
+      transactions,
+      currency,
+      months: 2,
+      now: _month,
+    );
+    final Map<String, double> yields = yieldsByAccount(
+      transactions,
+      currency,
+      range,
+    );
     final int pending = transactions.where((tx) => tx.isPending).length;
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final bool twoColumns = constraints.maxWidth >= 980.0;
         final List<Widget> left = [
-          _CashflowPanel(months: months, currency: currency),
+          _CashflowPanel(
+            months: months,
+            currency: currency,
+            chartMonths: _chartMonths,
+            onChartMonths: (value) => setState(() => _chartMonths = value),
+          ),
           _RecentPanel(
             store: store,
-            transactions: transactions.take(8).toList(),
-            onShowAll: onShowTransactions,
-            onOpen: onOpenTransaction,
+            transactions: transactions
+                .where((tx) => isWithin(tx.transactionDate, range))
+                .take(8)
+                .toList(),
+            onShowAll: widget.onShowTransactions,
+            onOpen: widget.onOpenTransaction,
           ),
         ];
         final List<Widget> right = [
           _CategoriesPanel(
             store: store,
             currency: currency,
-            range: Period.thisMonth.rangeAt(now)!,
-            onShowCategory: onShowCategory,
+            range: range,
+            onShowCategory: (uuid) => widget.onShowCategory(uuid, range),
           ),
-          _AccountsPanel(store: store),
+          _AccountsPanel(store: store, yields: yields),
         ];
 
         return ListView(
           padding: const EdgeInsets.fromLTRB(32.0, 8.0, 32.0, 40.0),
           children: [
+            _MonthPicker(
+              month: _month,
+              canGoForward: _month.isBefore(thisMonthStart),
+              onChanged: (month) => setState(() => _month = month),
+            ),
+            const SizedBox(height: 12.0),
             _KpiRow(
               store: store,
               currency: currency,
-              thisMonth: thisMonth,
-              lastMonth: lastMonth,
+              thisMonth: lastTwo.last.totals,
+              lastMonth: lastTwo.first.totals,
+              yieldTotal: yields.values.fold(0.0, (a, b) => a + b),
+              isCurrentMonth: _month == thisMonthStart,
             ),
             if (pending > 0) ...[
               const SizedBox(height: 16.0),
-              _PendingBanner(count: pending, onTap: onShowPending),
+              _PendingBanner(count: pending, onTap: widget.onShowPending),
             ],
             const SizedBox(height: 20.0),
             if (twoColumns)
@@ -119,17 +164,73 @@ class DesktopOverview extends StatelessWidget {
   }
 }
 
+/// "‹ diciembre de 2026 ›" to move the whole dashboard between months.
+class _MonthPicker extends StatelessWidget {
+  final DateTime month;
+  final bool canGoForward;
+  final ValueChanged<DateTime> onChanged;
+
+  const _MonthPicker({
+    required this.month,
+    required this.canGoForward,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final DateTime now = DateTime.now();
+    final DateTime current = DateTime(now.year, now.month);
+    return Row(
+      spacing: 4.0,
+      children: [
+        IconButton(
+          tooltip: S.get("previousMonth"),
+          onPressed: () => onChanged(DateTime(month.year, month.month - 1)),
+          icon: const Icon(Icons.chevron_left_rounded),
+        ),
+        SizedBox(
+          width: 230.0,
+          child: Text(
+            toBeginningOfSentenceCase(DateFormat.yMMMM().format(month)),
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            style: Theme.of(
+              context,
+            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ),
+        IconButton(
+          tooltip: S.get("nextMonth"),
+          onPressed: canGoForward
+              ? () => onChanged(DateTime(month.year, month.month + 1))
+              : null,
+          icon: const Icon(Icons.chevron_right_rounded),
+        ),
+        if (month != current)
+          TextButton(
+            onPressed: () => onChanged(current),
+            child: Text(S.get("thisMonth")),
+          ),
+      ],
+    );
+  }
+}
+
 class _KpiRow extends StatelessWidget {
   final CloudStore store;
   final String currency;
   final Totals thisMonth;
   final Totals lastMonth;
+  final double yieldTotal;
+  final bool isCurrentMonth;
 
   const _KpiRow({
     required this.store,
     required this.currency,
     required this.thisMonth,
     required this.lastMonth,
+    required this.yieldTotal,
+    required this.isCurrentMonth,
   });
 
   @override
@@ -156,14 +257,14 @@ class _KpiRow extends StatelessWidget {
       ),
       _Kpi(
         icon: Icons.north_east_rounded,
-        label: S.get("incomeThisMonth"),
+        label: S.get(isCurrentMonth ? "incomeThisMonth" : "incomeMonth"),
         value: formatMoney(thisMonth.income, currency),
         valueColor: context.flowColors.income,
         change: change(thisMonth.income, lastMonth.income),
       ),
       _Kpi(
         icon: Icons.south_east_rounded,
-        label: S.get("expenseThisMonth"),
+        label: S.get(isCurrentMonth ? "expenseThisMonth" : "expenseMonth"),
         value: formatMoney(thisMonth.expense, currency),
         valueColor: context.flowColors.expense,
         change: change(thisMonth.expense, lastMonth.expense),
@@ -171,7 +272,7 @@ class _KpiRow extends StatelessWidget {
       ),
       _Kpi(
         icon: Icons.savings_rounded,
-        label: S.get("savedThisMonth"),
+        label: S.get(isCurrentMonth ? "savedThisMonth" : "savedMonth"),
         value: formatMoney(thisMonth.net, currency),
         footer: savingsRate == null
             ? null
@@ -182,12 +283,20 @@ class _KpiRow extends StatelessWidget {
                     NumberFormat.percentPattern().format(savingsRate),
                   ),
       ),
+      if (yieldTotal > 0)
+        _Kpi(
+          icon: Icons.trending_up_rounded,
+          label: S.get(isCurrentMonth ? "yieldThisMonth" : "yieldMonth"),
+          value: formatMoney(yieldTotal, currency),
+          valueColor: context.flowColors.income,
+          footer: S.get("yieldKpiHint"),
+        ),
     ];
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final int perRow = constraints.maxWidth >= 1000.0
-            ? 4
+            ? cards.length
             : constraints.maxWidth >= 560.0
             ? 2
             : 1;
@@ -351,8 +460,15 @@ class _PendingBanner extends StatelessWidget {
 class _CashflowPanel extends StatelessWidget {
   final List<MonthTotals> months;
   final String currency;
+  final int chartMonths;
+  final ValueChanged<int> onChartMonths;
 
-  const _CashflowPanel({required this.months, required this.currency});
+  const _CashflowPanel({
+    required this.months,
+    required this.currency,
+    required this.chartMonths,
+    required this.onChartMonths,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -363,18 +479,25 @@ class _CashflowPanel extends StatelessWidget {
       0.0,
       (max, m) => math.max(max, math.max(m.totals.income, m.totals.expense)),
     );
-    final NumberFormat compact = NumberFormat.compactSimpleCurrency(
-      name: currency.isEmpty ? null : currency,
-    );
 
     return Panel(
       title: S.get("cashflow"),
-      subtitle: S.get("last12Months"),
+      subtitle: S.get("lastMonths").replaceAll("{count}", "$chartMonths"),
       trailing: Row(
         spacing: 16.0,
         children: [
           _Legend(color: income, label: S.get("income")),
           _Legend(color: expense, label: S.get("expense")),
+          SegmentedButton<int>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: [
+              for (final int count in const [3, 6, 12])
+                ButtonSegment(value: count, label: Text("$count m")),
+            ],
+            selected: {chartMonths},
+            onSelectionChanged: (value) => onChartMonths(value.first),
+          ),
         ],
       ),
       child: SizedBox(
@@ -413,7 +536,7 @@ class _CashflowPanel extends StatelessWidget {
                             : SideTitleWidget(
                                 meta: meta,
                                 child: Text(
-                                  compact.format(value),
+                                  formatMoneyCompact(value, currency),
                                   style: theme.textTheme.labelSmall?.copyWith(
                                     color: mutedColor(context),
                                   ),
@@ -444,17 +567,24 @@ class _CashflowPanel extends StatelessWidget {
                       getTooltipColor: (_) => theme.colorScheme.inverseSurface,
                       tooltipBorderRadius: BorderRadius.circular(8.0),
                       getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                        // One tooltip per month, on the income bar
+                        if (rodIndex != 0) return null;
                         final MonthTotals month = months[group.x];
+                        final Totals totals = month.totals;
                         return BarTooltipItem(
-                          "${DateFormat.yMMMM().format(month.month)}\n",
+                          "${toBeginningOfSentenceCase(DateFormat.yMMMM().format(month.month))}\n",
                           TextStyle(
                             color: theme.colorScheme.onInverseSurface,
                             fontWeight: FontWeight.w600,
                           ),
+                          textAlign: TextAlign.start,
                           children: [
                             TextSpan(
-                              text:
-                                  "${rodIndex == 0 ? S.get("income") : S.get("expense")}: ${formatMoney(rod.toY, currency)}",
+                              text: [
+                                "${S.get("income")}: ${formatMoney(totals.income, currency)}",
+                                "${S.get("expense")}: ${formatMoney(totals.expense, currency)}",
+                                "${S.get("net")}: ${formatMoney(totals.net, currency)}",
+                              ].join("\n"),
                               style: const TextStyle(
                                 fontWeight: FontWeight.w400,
                               ),
@@ -477,7 +607,7 @@ class _CashflowPanel extends StatelessWidget {
                             BarChartRodData(
                               toY: value,
                               color: color,
-                              width: 10.0,
+                              width: chartMonths > 6 ? 10.0 : 18.0,
                               borderRadius: const BorderRadius.vertical(
                                 top: Radius.circular(4.0),
                               ),
@@ -628,29 +758,38 @@ class _CategoriesPanelState extends State<_CategoriesPanel> {
                           ],
                         ),
                       ),
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            _hovered != null && _hovered! < slices.length
-                                ? slices[_hovered!].$1
-                                : S.get("total"),
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: mutedColor(context),
-                            ),
-                          ),
-                          Text(
-                            formatMoney(
+                      SizedBox(
+                        width: 104.0,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
                               _hovered != null && _hovered! < slices.length
-                                  ? slices[_hovered!].$3
-                                  : total,
-                              widget.currency,
+                                  ? slices[_hovered!].$1
+                                  : S.get("total"),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: mutedColor(context),
+                              ),
                             ),
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                formatMoneyCompact(
+                                  _hovered != null && _hovered! < slices.length
+                                      ? slices[_hovered!].$3
+                                      : total,
+                                  widget.currency,
+                                ),
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ],
                   ),
@@ -732,7 +871,7 @@ class _CategoryRow extends StatelessWidget {
                   ),
                 ),
                 SizedBox(
-                  width: 96.0,
+                  width: 110.0,
                   child: Text(
                     formatMoney(amount, currency),
                     textAlign: TextAlign.end,
@@ -869,7 +1008,10 @@ class _RecentPanel extends StatelessWidget {
 class _AccountsPanel extends StatelessWidget {
   final CloudStore store;
 
-  const _AccountsPanel({required this.store});
+  /// Interest earned this month, by account uuid.
+  final Map<String, double> yields;
+
+  const _AccountsPanel({required this.store, required this.yields});
 
   @override
   Widget build(BuildContext context) {
@@ -877,46 +1019,74 @@ class _AccountsPanel extends StatelessWidget {
     return Panel(
       title: S.get("accounts"),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 4.0,
         children: [
-          for (final CloudRow account in store.activeAccounts)
+          for (final AccountGroup group in groupAccounts(store)) ...[
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6.0),
+              padding: const EdgeInsets.only(top: 8.0),
               child: Row(
-                spacing: 12.0,
                 children: [
-                  EntityAvatar(row: account, size: 36.0),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          account.str("name") ?? "",
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w500),
-                        ),
-                        Text(
-                          S.get("accountType.${account.str("type")}"),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: mutedColor(context),
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      group.label.toUpperCase(),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: mutedColor(context),
+                        letterSpacing: 0.8,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                   Text(
-                    formatMoney(
-                      store.balanceOf(account.uuid),
-                      account.str("currency") ?? "",
-                    ),
-                    style: const TextStyle(
+                    group.totalLabel,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: mutedColor(context),
                       fontWeight: FontWeight.w600,
-                      fontFeatures: [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
               ),
             ),
+            for (final CloudRow account in group.accounts)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6.0),
+                child: Row(
+                  spacing: 12.0,
+                  children: [
+                    EntityAvatar(row: account, size: 36.0),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            account.str("name") ?? "",
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w500),
+                          ),
+                          Text(
+                            accountDetail(store, account, yields[account.uuid]),
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: mutedColor(context),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      formatMoney(
+                        accountDisplayBalance(store, account),
+                        account.str("currency") ?? "",
+                      ),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ],
       ),
     );

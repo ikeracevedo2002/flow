@@ -10,7 +10,7 @@ import "package:flow/web/pages/transaction_dialog.dart";
 import "package:flow/web/web_strings.dart";
 import "package:flow/web/web_theme.dart";
 import "package:flow/web/widgets/panel.dart";
-import "package:flow/widgets/cloud/scan_receipt_dialog.dart";
+import "package:flow/web/widgets/receipt_drop.dart";
 import "package:flutter/material.dart";
 import "package:flutter/services.dart";
 import "package:intl/intl.dart";
@@ -48,11 +48,8 @@ class _DesktopShellState extends State<DesktopShell> {
 
   void _newTransaction() => showTransactionDialog(context, _store);
 
-  void _scanReceipt() => scanReceipt(
-    context,
-    scanner: ReceiptScanner(widget.client),
-    strings: (key) => S.get("receipt.$key"),
-  );
+  void _scanReceipt() =>
+      scanReceiptOnDesktop(context, scanner: ReceiptScanner(widget.client));
 
   void _focusSearch() {
     _go(DesktopPage.transactions);
@@ -221,10 +218,10 @@ class _DesktopShellState extends State<DesktopShell> {
       },
       onOpenTransaction: (tx) =>
           showTransactionDialog(context, _store, existing: tx),
-      onShowCategory: (uuid) {
+      onShowCategory: (uuid, month) {
         _transactions.showOnly(
           categoryUuid: uuid ?? TransactionQuery.noCategory,
-          period: Period.thisMonth,
+          range: month,
         );
         _go(DesktopPage.transactions);
       },
@@ -234,11 +231,14 @@ class _DesktopShellState extends State<DesktopShell> {
       controller: _transactions,
     ),
     DesktopPage.accounts => AccountsPage(store: _store),
-    DesktopPage.automation => Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 880.0),
-        child: AutomationPage(store: _store),
+    DesktopPage.automation => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16.0),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900.0),
+          child: AutomationPage(store: _store),
+        ),
       ),
     ),
   };
@@ -405,75 +405,86 @@ class _Sidebar extends StatelessWidget {
               onTap: () => onNavigate(item),
             ),
           const Spacer(),
-          ValueListenableBuilder<ThemeMode>(
-            valueListenable: webThemeMode,
-            builder: (context, mode, _) => SegmentedButton<ThemeMode>(
-              showSelectedIcon: false,
-              style: const ButtonStyle(visualDensity: VisualDensity.compact),
-              segments: [
-                for (final (ThemeMode value, IconData icon) in [
-                  (ThemeMode.system, Icons.brightness_auto_rounded),
-                  (ThemeMode.light, Icons.light_mode_rounded),
-                  (ThemeMode.dark, Icons.dark_mode_rounded),
-                ])
-                  ButtonSegment(
-                    value: value,
-                    tooltip: S.get("theme.${value.name}"),
-                    icon: Icon(icon, size: 18.0),
-                  ),
-              ],
-              selected: {mode},
-              onSelectionChanged: (value) => setWebThemeMode(value.first),
-            ),
-          ),
-          const SizedBox(height: 12.0),
           Divider(height: 1.0, color: hairlineColor(context)),
-          const SizedBox(height: 12.0),
-          Row(
-            spacing: 8.0,
-            children: [
-              CircleAvatar(
-                radius: 16.0,
-                backgroundColor: colors.primary.withValues(alpha: 0.15),
-                child: Text(
-                  (email ?? "?").characters.first.toUpperCase(),
-                  style: TextStyle(
-                    color: colors.primary,
-                    fontWeight: FontWeight.w700,
+          const SizedBox(height: 8.0),
+          PopupMenuButton<String>(
+            tooltip: S.get("accountMenu"),
+            position: PopupMenuPosition.over,
+            offset: const Offset(0, -8),
+            onSelected: (value) => switch (value) {
+              "password" => showPasswordDialog(context, client),
+              "shortcuts" => onShortcuts(),
+              "signOut" => Supabase.instance.client.auth.signOut(),
+              _ => setWebThemeMode(
+                ThemeMode.values.firstWhere((mode) => mode.name == value),
+              ),
+            },
+            itemBuilder: (context) => [
+              for (final ThemeMode mode in ThemeMode.values)
+                CheckedPopupMenuItem(
+                  value: mode.name,
+                  checked: webThemeMode.value == mode,
+                  child: Text(S.get("theme.${mode.name}")),
+                ),
+              const PopupMenuDivider(),
+              PopupMenuItem(
+                value: "password",
+                child: ListTile(
+                  leading: const Icon(Icons.password_rounded),
+                  title: Text(
+                    S.get(
+                      hasPassword(client.auth.currentUser)
+                          ? "password.change"
+                          : "password.create",
+                    ),
                   ),
                 ),
               ),
-              Expanded(
-                child: Text(
-                  email ?? "",
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall,
+              PopupMenuItem(
+                value: "shortcuts",
+                child: ListTile(
+                  leading: const Icon(Icons.keyboard_rounded),
+                  title: Text("${S.get("shortcuts")}  (?)"),
                 ),
               ),
-              IconButton(
-                tooltip: S.get(
-                  hasPassword(client.auth.currentUser)
-                      ? "password.change"
-                      : "password.create",
+              PopupMenuItem(
+                value: "signOut",
+                child: ListTile(
+                  leading: const Icon(Icons.logout_rounded),
+                  title: Text(S.get("signOut")),
                 ),
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.password_rounded, size: 20.0),
-                onPressed: () => showPasswordDialog(context, client),
-              ),
-              IconButton(
-                tooltip: "${S.get("shortcuts")} (?)",
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.keyboard_rounded, size: 20.0),
-                onPressed: onShortcuts,
-              ),
-              IconButton(
-                tooltip: S.get("signOut"),
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.logout_rounded, size: 20.0),
-                onPressed: () => Supabase.instance.client.auth.signOut(),
               ),
             ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6.0),
+              child: Row(
+                spacing: 10.0,
+                children: [
+                  CircleAvatar(
+                    radius: 16.0,
+                    backgroundColor: colors.primary.withValues(alpha: 0.15),
+                    child: Icon(
+                      Icons.person_rounded,
+                      size: 18.0,
+                      color: colors.primary,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      email ?? S.get("myAccount"),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  Icon(
+                    Icons.unfold_more_rounded,
+                    size: 18.0,
+                    color: mutedColor(context),
+                  ),
+                ],
+              ),
+            ),
           ),
         ],
       ),

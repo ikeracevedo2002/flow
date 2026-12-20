@@ -5,12 +5,73 @@ import "package:intl/intl.dart";
 
 final Map<String, NumberFormat> _formats = {};
 
+/// Currencies that are written without cents in everyday use.
+const Set<String> _wholeCurrencies = {
+  "CLP",
+  "COP",
+  "IDR",
+  "ISK",
+  "JPY",
+  "KRW",
+  "PYG",
+  "UGX",
+  "VND",
+  "XAF",
+  "XOF",
+};
+
+/// Digits after the decimal separator for [currency].
+int currencyDecimals(String currency) =>
+    _wholeCurrencies.contains(currency.toUpperCase()) ? 0 : 2;
+
+/// Whether [currency] goes before the number. Peso-like currencies ("$") do
+/// in Latin American Spanish ("$ 48.900"), unlike the euro ("48,90 €").
+bool _symbolFirst(String symbol) =>
+    Intl.defaultLocale?.startsWith("es") != true || symbol.endsWith(r"$");
+
+String _symbol(String currency) => currency.isEmpty
+    ? ""
+    : NumberFormat.simpleCurrency(name: currency).currencySymbol;
+
+/// "$ 60.535.522" for pesos, "1.234,56 €" for euros, "$1,234.56" in English.
 String formatMoney(double amount, String currency) {
-  final NumberFormat format = _formats.putIfAbsent(
-    currency,
-    () => NumberFormat.simpleCurrency(name: currency.isEmpty ? null : currency),
-  );
+  final NumberFormat format = _formats.putIfAbsent(currency, () {
+    final String symbol = _symbol(currency);
+    final int decimals = currencyDecimals(currency);
+    final String digits = decimals == 0 ? "#,##0" : "#,##0.00";
+    final bool spanish = Intl.defaultLocale?.startsWith("es") == true;
+    final String pattern = _symbolFirst(symbol)
+        ? (spanish ? "¤\u00A0$digits" : "¤$digits")
+        : "$digits\u00A0¤";
+    return NumberFormat.currency(
+      name: currency.isEmpty ? null : currency,
+      symbol: symbol,
+      decimalDigits: decimals,
+      customPattern: pattern,
+    );
+  });
   return format.format(amount);
+}
+
+/// Short amounts for charts and tight spaces: "$ 2,5 M", "$ 250 mil".
+String formatMoneyCompact(double amount, String currency) {
+  final String number = NumberFormat.compact().format(amount.abs());
+  final String symbol = _symbol(currency);
+  final String sign = amount < 0 ? "-" : "";
+  if (symbol.isEmpty) return "$sign$number";
+  final bool spanish = Intl.defaultLocale?.startsWith("es") == true;
+  return _symbolFirst(symbol)
+      ? "$sign$symbol${spanish ? "\u00A0" : ""}$number"
+      : "$sign$number\u00A0$symbol";
+}
+
+/// An amount as people type it back into a field: "48.900" or "48,9".
+String formatAmountInput(double amount, String currency) {
+  final int decimals = currencyDecimals(currency);
+  final bool whole = amount == amount.roundToDouble();
+  return NumberFormat.decimalPatternDigits(
+    decimalDigits: whole ? 0 : decimals,
+  ).format(amount);
 }
 
 String formatDay(DateTime date) => DateFormat.yMMMMEEEEd().format(date);

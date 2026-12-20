@@ -17,21 +17,24 @@ import "package:supabase_flutter/supabase_flutter.dart";
 class HomeShell extends StatefulWidget {
   final SupabaseClient client;
 
-  const HomeShell({super.key, required this.client});
+  /// Already-loaded data (previews, tests); by default it syncs [client].
+  final CloudStore? store;
+
+  const HomeShell({super.key, required this.client, this.store});
 
   @override
   State<HomeShell> createState() => _HomeShellState();
 }
 
 class _HomeShellState extends State<HomeShell> {
-  late final CloudStore _store = CloudStore(widget.client);
+  late final CloudStore _store = widget.store ?? CloudStore(widget.client);
   int _index = 0;
   bool _onlyPending = false;
 
   @override
   void initState() {
     super.initState();
-    unawaited(_store.start());
+    if (widget.store == null) unawaited(_store.start());
   }
 
   @override
@@ -45,6 +48,40 @@ class _HomeShellState extends State<HomeShell> {
     _onlyPending = true;
   });
 
+  /// One button for everything that adds: a transaction or a receipt.
+  Future<void> _showAddMenu(BuildContext context) => showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    builder: (sheet) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.edit_note_rounded),
+            title: Text(S.get("newTransaction")),
+            onTap: () {
+              Navigator.pop(sheet);
+              showTransactionDialog(context, _store);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.document_scanner_rounded),
+            title: Text(S.get("receipt.scan")),
+            onTap: () {
+              Navigator.pop(sheet);
+              scanReceipt(
+                context,
+                scanner: ReceiptScanner(widget.client),
+                strings: (key) => S.get("receipt.$key"),
+              );
+            },
+          ),
+          const SizedBox(height: 8.0),
+        ],
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     final double width = MediaQuery.sizeOf(context).width;
@@ -57,7 +94,7 @@ class _HomeShellState extends State<HomeShell> {
       (Icons.dashboard_rounded, S.get("overview")),
       (Icons.receipt_long_rounded, S.get("transactions")),
       (Icons.account_balance_wallet_rounded, S.get("accounts")),
-      (Icons.bolt_rounded, S.get("automation")),
+      (Icons.bolt_rounded, S.get(wide ? "automation" : "automationShort")),
     ];
 
     final Widget body = ListenableBuilder(
@@ -81,44 +118,42 @@ class _HomeShellState extends State<HomeShell> {
 
     final Widget? fab = _index >= 2
         ? null
-        : Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            spacing: 12.0,
-            children: [
-              FloatingActionButton.small(
-                heroTag: "scanReceipt",
-                tooltip: S.get("receipt.scan"),
-                onPressed: () => scanReceipt(
-                  context,
-                  scanner: ReceiptScanner(widget.client),
-                  strings: (key) => S.get("receipt.$key"),
-                ),
-                child: const Icon(Icons.document_scanner_rounded),
-              ),
-              FloatingActionButton.extended(
-                heroTag: "newTransaction",
-                onPressed: () => showTransactionDialog(context, _store),
-                icon: const Icon(Icons.add_rounded),
-                label: Text(S.get("newTransaction")),
-              ),
-            ],
+        : FloatingActionButton(
+            heroTag: "add",
+            tooltip: S.get("newTransaction"),
+            onPressed: () => _showAddMenu(context),
+            child: const Icon(Icons.add_rounded),
           );
 
     final List<Widget> actions = [
-      IconButton(
-        tooltip: S.get(
-          hasPassword(widget.client.auth.currentUser)
-              ? "password.change"
-              : "password.create",
-        ),
-        icon: const Icon(Icons.password_rounded),
-        onPressed: () => showPasswordDialog(context, widget.client),
-      ),
-      IconButton(
-        tooltip: S.get("signOut"),
-        icon: const Icon(Icons.logout_rounded),
-        onPressed: () => Supabase.instance.client.auth.signOut(),
+      PopupMenuButton<String>(
+        tooltip: S.get("accountMenu"),
+        icon: const Icon(Icons.account_circle_outlined),
+        onSelected: (value) => value == "password"
+            ? showPasswordDialog(context, widget.client)
+            : Supabase.instance.client.auth.signOut(),
+        itemBuilder: (context) => [
+          PopupMenuItem(
+            value: "password",
+            child: ListTile(
+              leading: const Icon(Icons.password_rounded),
+              title: Text(
+                S.get(
+                  hasPassword(widget.client.auth.currentUser)
+                      ? "password.change"
+                      : "password.create",
+                ),
+              ),
+            ),
+          ),
+          PopupMenuItem(
+            value: "signOut",
+            child: ListTile(
+              leading: const Icon(Icons.logout_rounded),
+              title: Text(S.get("signOut")),
+            ),
+          ),
+        ],
       ),
     ];
 

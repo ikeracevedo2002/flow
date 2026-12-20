@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:convert";
 import "dart:typed_data";
 
@@ -56,13 +57,14 @@ class TransactionsController extends ChangeNotifier {
     bool onlyPending = false,
     String? categoryUuid,
     Period period = Period.all,
+    DateTimeRange? range,
   }) {
     searchText.clear();
-    _period = period;
+    _period = range == null ? period : Period.custom;
     _query = TransactionQuery(
       onlyPending: onlyPending,
       categoryUuid: categoryUuid,
-      range: period.rangeAt(DateTime.now()),
+      range: range ?? period.rangeAt(DateTime.now()),
     );
     selected.clear();
     _openUuid = null;
@@ -132,7 +134,11 @@ class DesktopTransactions extends StatelessWidget {
             spacing: 16.0,
             children: [
               _Toolbar(store: store, controller: controller, rows: rows),
-              if (controller.selected.isEmpty)
+              if (controller.selected.isEmpty &&
+                  controller.query.onlyPending &&
+                  rows.isNotEmpty)
+                _ReviewBar(store: store, rows: rows)
+              else if (controller.selected.isEmpty)
                 _SummaryStrip(rows: rows)
               else
                 _BulkBar(store: store, controller: controller),
@@ -160,6 +166,7 @@ class DesktopTransactions extends StatelessWidget {
                                 store: store,
                                 controller: controller,
                                 tx: open,
+                                next: _nextToReview(rows, open),
                               ),
                             ),
                     ),
@@ -172,6 +179,104 @@ class DesktopTransactions extends StatelessWidget {
       },
     );
   }
+
+  /// While reviewing, the pending transaction to open after [current].
+  String? _nextToReview(List<CloudRow> rows, CloudRow current) {
+    if (!controller.query.onlyPending) return null;
+    final int index = rows.indexWhere((tx) => tx.uuid == current.uuid);
+    for (final CloudRow tx in [...rows.skip(index + 1), ...rows.take(index)]) {
+      if (tx.isPending && tx.uuid != current.uuid && !tx.isTransfer) {
+        return tx.uuid;
+      }
+    }
+    return null;
+  }
+}
+
+/// Shown while filtering pending transactions: how to review them, and
+/// confirming them all at once.
+class _ReviewBar extends StatelessWidget {
+  final CloudStore store;
+  final List<CloudRow> rows;
+
+  const _ReviewBar({required this.store, required this.rows});
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme colors = Theme.of(context).colorScheme;
+    final List<String> pending = [
+      for (final CloudRow tx in rows)
+        if (tx.isPending) tx.uuid,
+    ];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16.0, 8.0, 8.0, 8.0),
+      decoration: BoxDecoration(
+        color: colors.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12.0),
+      ),
+      child: Row(
+        spacing: 12.0,
+        children: [
+          Icon(Icons.fact_check_outlined, color: colors.primary),
+          Expanded(
+            child: Text(
+              S.get("reviewHint").replaceAll("{count}", "${pending.length}"),
+            ),
+          ),
+          FilledButton.icon(
+            onPressed: pending.isEmpty
+                ? null
+                : () => store.updateTransactions(
+                    pending,
+                    (data) => {...data, "isPending": false},
+                  ),
+            icon: const Icon(Icons.done_all_rounded),
+            label: Text(
+              S.get("confirmAll").replaceAll("{count}", "${pending.length}"),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Sets a transaction's category from the table. For imported payments it
+/// offers to remember the choice for that merchant.
+Future<void> setCategoryInline(
+  BuildContext context,
+  CloudStore store,
+  CloudRow tx,
+  String? categoryUuid,
+) async {
+  final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+  await store.updateTransactions([
+    tx.uuid,
+  ], (data) => {...data, "categoryUuid": categoryUuid});
+  final String merchant = tx.title.trim();
+  final String? name = store.row("category", categoryUuid)?.str("name");
+  if (!tx.isAutoImported || name == null || merchant.isEmpty) return;
+  messenger.showSnackBar(
+    SnackBar(
+      content: Text(
+        S
+            .get("ruleOffer")
+            .replaceAll("{merchant}", merchant)
+            .replaceAll("{category}", name),
+      ),
+      action: SnackBarAction(
+        label: S.get("ruleOfferAction"),
+        onPressed: () async {
+          final IngestSettings settings = await store.loadIngestSettings();
+          settings.merchantRules
+            ..removeWhere((rule) => rule["match"] == merchant)
+            ..add({"match": merchant, "category": categoryUuid!});
+          await store.saveIngestSettings(settings);
+          messenger.showSnackBar(SnackBar(content: Text(S.get("ruleSaved"))));
+        },
+      ),
+    ),
+  );
 }
 
 // ---- Toolbar ---------------------------------------------------------------
@@ -267,7 +372,7 @@ class _Toolbar extends StatelessWidget {
             decoration: InputDecoration(
               isDense: true,
               prefixIcon: const Icon(Icons.search_rounded, size: 20.0),
-              hintText: S.get("searchHint"),
+              hintText: S.get("search"),
               suffixIcon: query.text.isEmpty
                   ? const Padding(
                       padding: EdgeInsets.all(10.0),
@@ -347,7 +452,7 @@ class _Toolbar extends StatelessWidget {
             ButtonSegment(
               value: 1,
               icon: const Icon(Icons.schedule_rounded, size: 18.0),
-              label: Text(S.get("pending")),
+              label: Text(S.get("pendingReview")),
             ),
             ButtonSegment(
               value: 2,
@@ -893,6 +998,7 @@ class _HeaderRow extends StatelessWidget {
               flex: 3,
               child: _cell(context, SortColumn.account, S.get("account")),
             ),
+          const SizedBox(width: 40.0),
           SizedBox(
             width: _Columns.amount,
             child: _cell(
@@ -927,6 +1033,8 @@ class _TransactionRow extends StatelessWidget {
     required this.onOpen,
   });
 
+  static final Color _pendingTint = Colors.amber.withValues(alpha: 0.07);
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -957,6 +1065,8 @@ class _TransactionRow extends StatelessWidget {
           ? colors.primary.withValues(alpha: 0.10)
           : selected
           ? colors.primary.withValues(alpha: 0.05)
+          : tx.isPending
+          ? _pendingTint
           : Colors.transparent,
       child: InkWell(
         onTap: onOpen,
@@ -1040,16 +1150,36 @@ class _TransactionRow extends StatelessWidget {
                 if (columns.category)
                   Expanded(
                     flex: 3,
-                    child: _EntityCell(
-                      row: category,
-                      fallback: S.get("noCategory"),
-                    ),
+                    child: tx.isTransfer
+                        ? _EntityCell(row: null, fallback: S.get("transfer"))
+                        : _CategoryMenu(
+                            store: store,
+                            tx: tx,
+                            child: _EntityCell(
+                              row: category,
+                              fallback: S.get("chooseCategory"),
+                              highlight: category == null,
+                            ),
+                          ),
                   ),
                 if (columns.account)
                   Expanded(
                     flex: 3,
                     child: _EntityCell(row: account, fallback: "—"),
                   ),
+                SizedBox(
+                  width: 40.0,
+                  child: tx.isPending && !tx.isTransfer
+                      ? IconButton(
+                          tooltip: S.get("confirm"),
+                          visualDensity: VisualDensity.compact,
+                          color: colors.primary,
+                          icon: const Icon(Icons.check_circle_outline_rounded),
+                          onPressed: () =>
+                              unawaited(store.confirmTransaction(tx.uuid)),
+                        )
+                      : null,
+                ),
                 SizedBox(
                   width: _Columns.amount,
                   child: Text(
@@ -1059,7 +1189,6 @@ class _TransactionRow extends StatelessWidget {
                     style: theme.textTheme.bodyLarge?.copyWith(
                       color: amountColor,
                       fontWeight: FontWeight.w600,
-                      fontStyle: tx.isPending ? FontStyle.italic : null,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -1073,11 +1202,53 @@ class _TransactionRow extends StatelessWidget {
   }
 }
 
+/// Opens a menu of categories over [child] and applies the choice.
+class _CategoryMenu extends StatelessWidget {
+  final CloudStore store;
+  final CloudRow tx;
+  final Widget child;
+
+  const _CategoryMenu({
+    required this.store,
+    required this.tx,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) => PopupMenuButton<String>(
+    tooltip: S.get("changeCategory"),
+    position: PopupMenuPosition.under,
+    constraints: const BoxConstraints(maxHeight: 420.0, minWidth: 220.0),
+    onSelected: (value) => unawaited(
+      setCategoryInline(context, store, tx, value.isEmpty ? null : value),
+    ),
+    itemBuilder: (context) => [
+      PopupMenuItem(
+        value: "",
+        child: _EntityCell(row: null, fallback: S.get("noCategory")),
+      ),
+      for (final CloudRow category in store.categories)
+        PopupMenuItem(
+          value: category.uuid,
+          child: _EntityCell(row: category, fallback: ""),
+        ),
+    ],
+    child: child,
+  );
+}
+
 class _EntityCell extends StatelessWidget {
   final CloudRow? row;
   final String fallback;
 
-  const _EntityCell({required this.row, required this.fallback});
+  /// Draws attention to an empty value that should be filled in.
+  final bool highlight;
+
+  const _EntityCell({
+    required this.row,
+    required this.fallback,
+    this.highlight = false,
+  });
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -1091,7 +1262,14 @@ class _EntityCell extends StatelessWidget {
             row?.str("name") ?? fallback,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: row == null ? mutedColor(context) : null),
+            style: TextStyle(
+              color: highlight
+                  ? Theme.of(context).colorScheme.primary
+                  : row == null
+                  ? mutedColor(context)
+                  : null,
+              fontWeight: highlight ? FontWeight.w600 : null,
+            ),
           ),
         ),
       ],
@@ -1129,10 +1307,14 @@ class _DetailPanel extends StatelessWidget {
   final TransactionsController controller;
   final CloudRow tx;
 
+  /// What to open after saving, while reviewing pending ones.
+  final String? next;
+
   const _DetailPanel({
     required this.store,
     required this.controller,
     required this.tx,
+    required this.next,
   });
 
   @override
@@ -1148,7 +1330,7 @@ class _DetailPanel extends StatelessWidget {
               key: ValueKey(tx.uuid),
               store: store,
               existing: tx,
-              onDone: () => controller.open(null),
+              onDone: () => controller.open(next),
             ),
           ),
           Positioned(

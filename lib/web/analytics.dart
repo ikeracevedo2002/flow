@@ -21,8 +21,25 @@ class Totals {
 }
 
 /// Transactions that count as real income or spending: not transfers between
-/// own accounts.
-bool countsAsFlow(CloudRow tx) => !tx.isTransfer;
+/// own accounts, balance corrections, or interest (shown on its own).
+bool countsAsFlow(CloudRow tx) =>
+    !tx.isTransfer && !tx.isBalanceUpdate && !tx.isYield;
+
+/// Interest earned in [currency] within [range], by account uuid.
+Map<String, double> yieldsByAccount(
+  Iterable<CloudRow> transactions,
+  String currency,
+  DateTimeRange range,
+) {
+  final Map<String, double> result = {};
+  for (final CloudRow tx in transactions) {
+    if (!tx.isYield || tx.isPending || tx.currency != currency) continue;
+    if (!isWithin(tx.transactionDate, range)) continue;
+    final String account = tx.accountUuid ?? "";
+    result[account] = (result[account] ?? 0) + tx.amount;
+  }
+  return result;
+}
 
 /// Totals per currency, so different currencies are never added together.
 Map<String, Totals> totalsByCurrency(Iterable<CloudRow> transactions) {

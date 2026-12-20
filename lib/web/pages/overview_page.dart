@@ -1,4 +1,7 @@
+import "package:flow/web/accounts_view.dart";
+import "package:flow/web/analytics.dart";
 import "package:flow/web/cloud_store.dart";
+import "package:flow/web/widgets/entity_avatar.dart";
 import "package:flow/web/format.dart";
 import "package:flow/web/pages/accounts_page.dart";
 import "package:flow/web/pages/transactions_page.dart";
@@ -37,75 +40,89 @@ class OverviewPage extends StatelessWidget {
     }
 
     final DateTime now = DateTime.now();
-    final DateTime monthStart = DateTime(now.year, now.month);
-    final Map<String, (double, double)> month = {};
+    final Map<String, Totals> month = totalsByCurrency(
+      store.transactions.where(
+        (tx) => isWithin(tx.transactionDate, Period.thisMonth.rangeAt(now)!),
+      ),
+    );
     final List<CloudRow> transactions = store.transactions;
-    for (final CloudRow tx in transactions) {
-      if (tx.transactionDate.isBefore(monthStart) || tx.isTransfer) continue;
-      final (double income, double expense) = month[tx.currency] ?? (0, 0);
-      month[tx.currency] = tx.amount >= 0
-          ? (income + tx.amount, expense)
-          : (income, expense + tx.amount);
-    }
     final int pending = transactions.where((tx) => tx.isPending).length;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16.0, 16.0, 16.0, 96.0),
       children: [
-        Wrap(
-          spacing: 12.0,
-          runSpacing: 12.0,
-          children: [
-            for (final MapEntry(key: currency, value: total) in totals.entries)
-              _StatCard(
-                label: "${S.get("total")} · $currency",
-                value: formatMoney(total, currency),
+        for (final MapEntry(key: currency, value: total) in totals.entries)
+          _StatCard(
+            label: S.get("netWorth"),
+            value: formatMoney(total, currency),
+          ),
+        for (final MapEntry(key: currency, value: totals) in month.entries)
+          Row(
+            spacing: 12.0,
+            children: [
+              Expanded(
+                child: _StatCard(
+                  label: S.get("incomeThisMonth"),
+                  value: formatMoney(totals.income, currency),
+                  color: context.flowColors.income,
+                ),
               ),
-            for (final MapEntry(key: currency, value: (income, expense))
-                in month.entries) ...[
-              _StatCard(
-                label: "${S.get("income")} · ${S.get("thisMonth")}",
-                value: formatMoney(income, currency),
-                color: context.flowColors.income,
-              ),
-              _StatCard(
-                label: "${S.get("expense")} · ${S.get("thisMonth")}",
-                value: formatMoney(expense.abs(), currency),
-                color: context.flowColors.expense,
+              Expanded(
+                child: _StatCard(
+                  label: S.get("expenseThisMonth"),
+                  value: formatMoney(totals.expense, currency),
+                  color: context.flowColors.expense,
+                ),
               ),
             ],
-          ],
-        ),
+          ),
         if (pending > 0) ...[
-          const SizedBox(height: 16.0),
+          const SizedBox(height: 8.0),
           Card(
             child: ListTile(
               leading: const Icon(Icons.pending_actions_rounded),
-              title: Text("${S.get("pendingReview")}: $pending"),
-              subtitle: Text(S.get("pendingReviewHint")),
+              title: Text(
+                S.get("pendingCount").replaceAll("{count}", "$pending"),
+              ),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: onShowPending,
             ),
           ),
         ],
-        const SizedBox(height: 24.0),
-        Text(S.get("accounts"), style: theme.textTheme.titleLarge),
-        const SizedBox(height: 8.0),
-        for (final CloudRow account in accounts)
-          ListTile(
-            leading: const Icon(Icons.account_balance_wallet_rounded),
-            title: Text(account.str("name") ?? ""),
-            subtitle: Text(account.str("type") ?? ""),
-            trailing: Text(
-              formatMoney(
-                store.balanceOf(account.uuid),
-                account.str("currency") ?? "",
-              ),
-              style: theme.textTheme.titleMedium,
+        for (final AccountGroup group in groupAccounts(store)) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4.0, 20.0, 4.0, 4.0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(group.label, style: theme.textTheme.titleMedium),
+                ),
+                Text(group.totalLabel, style: theme.textTheme.labelLarge),
+              ],
             ),
           ),
-        const SizedBox(height: 24.0),
-        Text(S.get("transactions"), style: theme.textTheme.titleLarge),
+          for (final CloudRow account in group.accounts)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4.0),
+              leading: EntityAvatar(row: account, size: 36.0),
+              title: Text(account.str("name") ?? ""),
+              subtitle: Text(accountDetail(store, account, null)),
+              trailing: Text(
+                formatMoney(
+                  accountDisplayBalance(store, account),
+                  account.str("currency") ?? "",
+                ),
+                style: theme.textTheme.titleSmall,
+              ),
+            ),
+        ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4.0, 20.0, 4.0, 4.0),
+          child: Text(
+            S.get("recentActivity"),
+            style: theme.textTheme.titleMedium,
+          ),
+        ),
         for (final CloudRow tx in transactions.take(10))
           TransactionTile(store: store, tx: tx),
       ],
@@ -124,7 +141,7 @@ class _StatCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     return SizedBox(
-      width: 240.0,
+      width: double.infinity,
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(16.0),
@@ -133,11 +150,15 @@ class _StatCard extends StatelessWidget {
             spacing: 4.0,
             children: [
               Text(label, style: theme.textTheme.labelLarge),
-              Text(
-                value,
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  color: color,
-                  fontWeight: FontWeight.w600,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    color: color,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],

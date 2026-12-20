@@ -1,5 +1,7 @@
 import "dart:ui" show PlatformDispatcher;
 
+import "package:flow/web/accounts_view.dart";
+import "package:flow/web/analytics.dart";
 import "package:flow/web/cloud_store.dart";
 import "package:flow/web/format.dart";
 import "package:flow/web/presets.dart";
@@ -102,7 +104,18 @@ class _AccountsPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final List<CloudRow> accounts = store.accounts;
+    final ThemeData theme = Theme.of(context);
+    final DateTime now = DateTime.now();
+    final Map<String, double> earned = {
+      for (final String currency in {
+        for (final CloudRow a in store.accounts) a.str("currency") ?? "",
+      })
+        ...yieldsByAccount(
+          store.transactions,
+          currency,
+          Period.thisMonth.rangeAt(now)!,
+        ),
+    };
     return Panel(
       title: S.get("accounts"),
       subtitle: S.get("accountsHint"),
@@ -111,42 +124,71 @@ class _AccountsPanel extends StatelessWidget {
         icon: const Icon(Icons.add_rounded),
         label: Text(S.get("newAccount")),
       ),
-      child: accounts.isEmpty
+      child: store.accounts.isEmpty
           ? _Empty(text: S.get("noAccountsYet"))
           : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final CloudRow account in accounts)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
-                    leading: EntityAvatar(row: account, size: 36.0),
-                    title: Text(
-                      account.str("name") ?? "—",
-                      style: TextStyle(
-                        decoration: account.flag("archived")
-                            ? TextDecoration.lineThrough
-                            : null,
-                      ),
+                for (final AccountGroup group in groupAccounts(
+                  store,
+                  includeArchived: true,
+                )) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4.0, 12.0, 4.0, 4.0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            group.label.toUpperCase(),
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: mutedColor(context),
+                              letterSpacing: 0.8,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          group.totalLabel,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: mutedColor(context),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
-                    subtitle: Text(
-                      [
-                        S.get("accountType.${account.str("type") ?? "debit"}"),
-                        account.str("currency") ?? "",
-                        if (account.flag("archived")) S.get("archived"),
-                        if (account.flag("excludeFromTotalBalance"))
-                          S.get("excludedFromTotal"),
-                        ?_yieldLabel(store.yields[account.uuid]),
-                      ].join(" · "),
-                    ),
-                    trailing: Text(
-                      formatMoney(
-                        store.balanceOf(account.uuid),
-                        account.str("currency") ?? "",
-                      ),
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                    onTap: () =>
-                        showAccountDialog(context, store, existing: account),
                   ),
+                  for (final CloudRow account in group.accounts)
+                    ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                      leading: EntityAvatar(row: account, size: 36.0),
+                      title: Text(
+                        account.str("name") ?? "—",
+                        style: TextStyle(
+                          decoration: account.flag("archived")
+                              ? TextDecoration.lineThrough
+                              : null,
+                        ),
+                      ),
+                      subtitle: Text(
+                        [
+                          accountDetail(store, account, earned[account.uuid]),
+                          if (account.flag("excludeFromTotalBalance"))
+                            S.get("excludedFromTotal"),
+                        ].join(" · "),
+                      ),
+                      trailing: Text(
+                        formatMoney(
+                          accountDisplayBalance(store, account),
+                          account.str("currency") ?? "",
+                        ),
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                      onTap: () =>
+                          showAccountDialog(context, store, existing: account),
+                    ),
+                ],
               ],
             ),
     );
@@ -174,6 +216,15 @@ class _CategoriesPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final List<CloudRow> categories = store.categories;
+    final String currency = primaryCurrency(store);
+    final Map<String?, double> spent = {
+      for (final CategorySpend spend in categoryBreakdown(
+        store.transactions,
+        currency,
+        Period.thisMonth.rangeAt(DateTime.now())!,
+      ))
+        spend.categoryUuid: spend.amount,
+    };
     return Panel(
       title: S.get("categories"),
       subtitle: S.get("categoriesHint"),
@@ -194,7 +245,15 @@ class _CategoriesPanel extends StatelessWidget {
               for (final CloudRow category in categories)
                 ActionChip(
                   avatar: EntityAvatar(row: category, size: 22.0),
-                  label: Text(category.str("name") ?? "—"),
+                  label: Text(
+                    [
+                      category.str("name") ?? "—",
+                      if (spent[category.uuid] case final double amount
+                          when amount > 0)
+                        formatMoneyCompact(amount, currency),
+                    ].join("  ·  "),
+                  ),
+                  tooltip: S.get("categorySpentHint"),
                   onPressed: () =>
                       showCategoryDialog(context, store, existing: category),
                 ),
@@ -418,6 +477,9 @@ class CurrencyField extends StatelessWidget {
 
 class _IconPicker extends StatelessWidget {
   final List<IconData> icons;
+
+  /// Emoji choices, shown first: the app stores them like any icon.
+  final List<String> emojis;
   final String? selected;
   final ValueChanged<String> onSelected;
 
@@ -425,6 +487,7 @@ class _IconPicker extends StatelessWidget {
     required this.icons,
     required this.selected,
     required this.onSelected,
+    this.emojis = const [],
   });
 
   @override
@@ -434,6 +497,17 @@ class _IconPicker extends StatelessWidget {
       spacing: 4.0,
       runSpacing: 4.0,
       children: [
+        for (final String emoji in emojis)
+          IconButton(
+            isSelected: emojiIconCode(emoji) == selected,
+            style: IconButton.styleFrom(
+              backgroundColor: emojiIconCode(emoji) == selected
+                  ? colors.primary.withValues(alpha: 0.15)
+                  : null,
+            ),
+            icon: Text(emoji, style: const TextStyle(fontSize: 20.0)),
+            onPressed: () => onSelected(emojiIconCode(emoji)),
+          ),
         for (final IconData icon in icons)
           IconButton(
             isSelected: iconCodeOf(icon) == selected,
@@ -461,7 +535,12 @@ Future<void> showAccountDialog(
   builder: (context) => _AccountDialog(
     store: store,
     existing: existing,
-    currency: currency ?? existing?.str("currency") ?? guessCurrency(),
+    currency:
+        currency ??
+        existing?.str("currency") ??
+        (store.activeAccounts.isEmpty
+            ? guessCurrency()
+            : primaryCurrency(store)),
   ),
 );
 
@@ -487,7 +566,7 @@ class _AccountDialogState extends State<_AccountDialog> {
   late String _currency = widget.currency;
   late String _type = widget.existing?.str("type") ?? "debit";
   late String _icon =
-      widget.existing?.str("iconCode") ?? iconCodeOf(accountIcons.first);
+      widget.existing?.str("iconCode") ?? emojiIconCode(accountEmojis.first);
   late bool _excluded =
       widget.existing?.flag("excludeFromTotalBalance") ?? false;
   late bool _archived = widget.existing?.flag("archived") ?? false;
@@ -624,6 +703,7 @@ class _AccountDialogState extends State<_AccountDialog> {
                 style: Theme.of(context).textTheme.labelLarge,
               ),
               _IconPicker(
+                emojis: accountEmojis,
                 icons: accountIcons,
                 selected: _icon,
                 onSelected: (value) => setState(() => _icon = value),
@@ -716,13 +796,6 @@ class _AccountDialogState extends State<_AccountDialog> {
     );
   }
 }
-
-String? _yieldLabel(AccountYield? accountYield) =>
-    accountYield == null ||
-        !accountYield.enabled ||
-        accountYield.annualRate == null
-    ? null
-    : "${formatRate(accountYield.annualRate!)} % E.A.";
 
 /// Asks for an account's real balance and records the difference.
 Future<void> showBalanceDialog(
@@ -959,6 +1032,7 @@ class _CategoryDialogState extends State<_CategoryDialog> {
                 style: Theme.of(context).textTheme.labelLarge,
               ),
               _IconPicker(
+                emojis: categoryEmojis,
                 icons: categoryIcons,
                 selected: _icon,
                 onSelected: (value) => setState(() {

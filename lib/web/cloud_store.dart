@@ -1,4 +1,5 @@
 import "dart:async";
+import "dart:convert";
 
 import "package:flutter/foundation.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
@@ -27,6 +28,9 @@ class CloudRow {
   bool flag(String field) => data[field] == true;
 }
 
+/// Key of the app's transfer extension in a transaction's `extra`.
+const String transferKey = "@flow/default-transfer";
+
 /// Lightweight view helpers over [CloudRow]s for transactions.
 extension TransactionRow on CloudRow {
   double get amount => num_("amount");
@@ -41,6 +45,30 @@ extension TransactionRow on CloudRow {
   List<String> get extraTags =>
       ((data["extraTags"] as List?) ?? const []).cast<String>();
   bool get isAutoImported => extraTags.contains("flow:ingest");
+
+  /// Interest Flow adds to accounts with a yield.
+  bool get isYield => extraTags.contains("flow:yield");
+
+  /// A correction that sets an account's balance, like the app's "update
+  /// balance": not income nor spending.
+  bool get isBalanceUpdate => str("subtype") == "updateBalance";
+
+  /// The other side of a transfer.
+  String? get transferPartnerUuid {
+    if (!isTransfer) return null;
+    try {
+      final List<dynamic> extensions = jsonDecode(str("extra")!) as List;
+      for (final dynamic extension in extensions) {
+        if (extension is Map && extension["key"] == transferKey) {
+          return extension["relatedTransactionUuid"] as String?;
+        }
+      }
+    } on FormatException {
+      return null;
+    }
+    return null;
+  }
+
   bool get fromApplePay => extraTags.contains("ingest:source:apple_pay");
   bool get fromEmail => extraTags.contains("ingest:source:email");
   DateTime get transactionDate =>
@@ -517,13 +545,79 @@ class CloudStore extends ChangeNotifier {
     await save("transaction", id, data);
   }
 
+  /// Moves a transaction to the trash, with the other side of a transfer.
   Future<void> deleteTransaction(String uuid) async {
     final CloudRow tx = row("transaction", uuid)!;
+    final String deletedDate = DateTime.now().toUtc().toIso8601String();
     // Same soft delete as the app's trash bin
-    await save("transaction", uuid, {
-      ...tx.data,
-      "isDeleted": true,
-      "deletedDate": DateTime.now().toUtc().toIso8601String(),
+    await saveAll("transaction", {
+      for (final CloudRow side in [
+        tx,
+        ?row("transaction", tx.transferPartnerUuid),
+      ])
+        side.uuid: {
+          ...side.data,
+          "isDeleted": true,
+          "deletedDate": deletedDate,
+        },
+    });
+  }
+
+  /// Moves [amount] from one account to another as the app's transfer: two
+  /// linked transactions. Between currencies, [toAmount] is what arrives.
+  Future<void> saveTransfer({
+    required String fromAccountUuid,
+    required String toAccountUuid,
+    required double amount,
+    double? toAmount,
+    required String title,
+    required DateTime date,
+    String? description,
+  }) async {
+    final CloudRow from = row("account", fromAccountUuid)!;
+    final CloudRow to = row("account", toAccountUuid)!;
+    final double received = toAmount ?? amount;
+    final String fromUuid = const Uuid().v4();
+    final String toUuid = const Uuid().v4();
+    final Map<String, dynamic> transfer = {
+      "uuid": const Uuid().v4(),
+      "key": transferKey,
+      "fromAccountUuid": fromAccountUuid,
+      "toAccountUuid": toAccountUuid,
+      "conversionRate": received / amount,
+    };
+    Map<String, dynamic> side(
+      String uuid,
+      String other,
+      CloudRow account,
+      double signed,
+    ) => {
+      "createdDate": DateTime.now().toUtc().toIso8601String(),
+      "isDeleted": false,
+      "deletedDate": null,
+      "location": null,
+      "subtype": null,
+      "extraTags": <String>[],
+      "tagsUuids": <String>[],
+      "attachmentsUuids": <String>[],
+      "uuid": uuid,
+      "title": title.trim().isEmpty
+          ? "${from.str("name")} → ${to.str("name")}"
+          : title.trim(),
+      "amount": signed,
+      "currency": account.str("currency"),
+      "accountUuid": account.uuid,
+      "categoryUuid": null,
+      "transactionDate": date.toUtc().toIso8601String(),
+      "description": description,
+      "isPending": false,
+      "extra": jsonEncode([
+        {...transfer, "relatedTransactionUuid": other},
+      ]),
+    };
+    await saveAll("transaction", {
+      fromUuid: side(fromUuid, toUuid, from, -amount.abs()),
+      toUuid: side(toUuid, fromUuid, to, received.abs()),
     });
   }
 
