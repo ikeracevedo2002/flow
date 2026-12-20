@@ -23,7 +23,8 @@ export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS =
   "Flow is the user's personal finance app. Amounts are signed: negative is " +
   "spending, positive is income; never add different currencies together. " +
-  "Accounts and categories can be referred to by name or uuid. Transactions " +
+  "Accounts and categories can be referred to by name or uuid; use " +
+  "create_transfer to move money between the user's own accounts. Transactions " +
   "marked pending aren't counted in balances until confirmed. Prefer " +
   "search_transactions and spending_summary to answer questions, and ask " +
   "before changing many transactions at once.";
@@ -191,6 +192,129 @@ const categoryArg = {
   type: "string",
   description: "Category name or uuid; empty string for no category",
 };
+
+const transactionSchema = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    amount: {
+      type: "number",
+      description: "Positive amount; the direction comes from type",
+    },
+    type: { type: "string", enum: ["expense", "income"], default: "expense" },
+    account: accountArg,
+    category: categoryArg,
+    date: {
+      type: "string",
+      description: "YYYY-MM-DD or ISO date-time; default now",
+    },
+    notes: { type: "string" },
+    pending: { type: "boolean", default: false },
+  },
+  required: ["title", "amount"],
+};
+
+const TRANSFER_KEY = "@flow/default-transfer";
+const ACCOUNT_TYPES = [
+  "debit",
+  "savings",
+  "creditLine",
+  "loan",
+  "asset",
+  "other",
+];
+const DEFAULT_ACCOUNT_EMOJI: Record<string, string> = {
+  debit: "🏦",
+  savings: "🐷",
+  creditLine: "💳",
+  loan: "📄",
+  asset: "🏠",
+};
+
+function positiveAmount(value: unknown, field: string): number {
+  const amount = round2(Math.abs(Number(value)));
+  if (!Number.isFinite(amount) || amount === 0) {
+    throw new ToolError(`${field} must be a number other than 0`);
+  }
+  return amount;
+}
+
+/** `CharacterFlowIcon:` for the first emoji in [value], else [fallback]. */
+function emojiIconCode(value: unknown, fallback: string): string {
+  const first = [
+    ...new Intl.Segmenter().segment(String(value ?? "").trim()),
+  ][0]?.segment;
+  return `CharacterFlowIcon:${
+    first && /\p{Extended_Pictographic}/u.test(first) ? first : fallback
+  }`;
+}
+
+/** The other side of a transfer, if [tx] is one. */
+function transferPartner(tx: Json): string | undefined {
+  try {
+    const extensions = JSON.parse(String(tx.extra ?? "[]")) as Json[];
+    const transfer = extensions.find((e) => e.key === TRANSFER_KEY);
+    return transfer ? String(transfer.relatedTransactionUuid) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A transaction in the app's JSON, with defaults for what isn't given. */
+function newTransaction(uuid: string, fields: Json): Json {
+  return {
+    uuid,
+    isDeleted: false,
+    deletedDate: null,
+    title: "",
+    description: null,
+    location: null,
+    isPending: false,
+    subtype: null,
+    extra: null,
+    extraTags: ["flow:mcp"],
+    tagsUuids: [],
+    attachmentsUuids: [],
+    categoryUuid: null,
+    ...fields,
+  };
+}
+
+/** Validates create_transaction's arguments into a transaction. */
+async function expenseOrIncome(
+  repo: FlowRepo,
+  l: Lookup & { accountRows: EntityRow[]; categoryRows: EntityRow[] },
+  args: Json,
+  now: Date,
+): Promise<Json> {
+  if (!str(args.title)) throw new ToolError("title is required");
+  const amount = positiveAmount(args.amount, "amount");
+  const account = str(args.account)
+    ? findOrThrow(l.accountRows, args.account, "account")
+    : resolveAccount(l.accountRows, await repo.settings(), {
+      source: "api",
+      amount,
+    });
+  if (!account) {
+    throw new ToolError(
+      "The user has no accounts yet: create one with create_account first.",
+    );
+  }
+  const category = str(args.category)
+    ? findOrThrow(l.categoryRows, args.category, "category")
+    : undefined;
+  return newTransaction(crypto.randomUUID(), {
+    createdDate: now.toISOString(),
+    transactionDate: (parseDate(args.date, "date") ?? now).toISOString(),
+    title: String(str(args.title)).slice(0, 256),
+    description: str(args.notes) ?? null,
+    amount: (args.type === "income" ? 1 : -1) * amount,
+    isPending: args.pending === true,
+    currency: account.data.currency,
+    categoryUuid: category?.uuid ?? null,
+    accountUuid: account.uuid,
+  });
+}
 
 export const TOOLS: Tool[] = [
   {
@@ -409,21 +533,80 @@ export const TOOLS: Tool[] = [
     description:
       "Adds an expense or income. The account's currency is used. Without an account, the default import account (or the first one) is used.",
     scope: "mcp:write",
+    inputSchema: transactionSchema,
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async run(repo, args, now) {
+      const l = await lookup(repo);
+      const data = await expenseOrIncome(repo, l, args, now);
+      await repo.insert("transaction", String(data.uuid), data);
+      return {
+        created: describeTransaction({ uuid: String(data.uuid), data }, l),
+      };
+    },
+  },
+  {
+    name: "create_transactions",
+    title: "Create several transactions",
+    description:
+      "Adds up to 100 expenses or incomes at once (same fields as create_transaction), e.g. from a bank statement. Invalid entries are skipped and reported; the rest are saved.",
+    scope: "mcp:write",
     inputSchema: {
       type: "object",
       properties: {
-        title: { type: "string" },
+        transactions: {
+          type: "array",
+          minItems: 1,
+          maxItems: 100,
+          items: transactionSchema,
+        },
+      },
+      required: ["transactions"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async run(repo, args, now) {
+      const items = Array.isArray(args.transactions) ? args.transactions : [];
+      if (items.length === 0 || items.length > 100) {
+        throw new ToolError("Send between 1 and 100 transactions");
+      }
+      const l = await lookup(repo);
+      const created: unknown[] = [];
+      const errors: { index: number; error: string }[] = [];
+      for (const [index, item] of items.entries()) {
+        try {
+          const data = await expenseOrIncome(repo, l, item as Json, now);
+          await repo.insert("transaction", String(data.uuid), data);
+          created.push(
+            describeTransaction({ uuid: String(data.uuid), data }, l),
+          );
+        } catch (e) {
+          if (!(e instanceof ToolError)) throw e;
+          errors.push({ index, error: e.message });
+        }
+      }
+      return { created_count: created.length, created, errors };
+    },
+  },
+  {
+    name: "create_transfer",
+    title: "Create transfer",
+    description:
+      "Moves money between two of the user's accounts (two linked transactions, like the app's transfers; not counted as income or spending). Between currencies, give to_amount: what arrived.",
+    scope: "mcp:write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        from: { ...accountArg, description: "Account the money leaves" },
+        to: { ...accountArg, description: "Account the money arrives at" },
         amount: {
           type: "number",
-          description: "Positive amount; the direction comes from type",
+          description: "Positive amount, in the from account's currency",
         },
-        type: {
-          type: "string",
-          enum: ["expense", "income"],
-          default: "expense",
+        to_amount: {
+          type: "number",
+          description:
+            "Amount received, in the to account's currency (only when currencies differ)",
         },
-        account: accountArg,
-        category: categoryArg,
+        title: { type: "string", description: "Default: “From → To”" },
         date: {
           type: "string",
           description: "YYYY-MM-DD or ISO date-time; default now",
@@ -431,52 +614,182 @@ export const TOOLS: Tool[] = [
         notes: { type: "string" },
         pending: { type: "boolean", default: false },
       },
-      required: ["title", "amount"],
+      required: ["from", "to", "amount"],
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
     async run(repo, args, now) {
-      const amount = Math.abs(Number(args.amount));
-      if (!Number.isFinite(amount) || amount === 0) {
-        throw new ToolError("amount must be a number other than 0");
-      }
       const l = await lookup(repo);
-      const account = str(args.account)
-        ? findOrThrow(l.accountRows, args.account, "account")
-        : resolveAccount(l.accountRows, await repo.settings(), {
-          source: "api",
-          amount,
-        });
-      if (!account) {
+      const from = findOrThrow(l.accountRows, args.from, "account");
+      const to = findOrThrow(l.accountRows, args.to, "account");
+      if (from.uuid === to.uuid) {
+        throw new ToolError("from and to must be different accounts");
+      }
+      const amount = positiveAmount(args.amount, "amount");
+      const sameCurrency = from.data.currency === to.data.currency;
+      const toAmount = args.to_amount === undefined || args.to_amount === null
+        ? (sameCurrency ? amount : undefined)
+        : positiveAmount(args.to_amount, "to_amount");
+      if (toAmount === undefined) {
         throw new ToolError(
-          "The user has no accounts yet: create one in Flow first.",
+          `${from.data.name} is in ${from.data.currency} and ${to.data.name} in ${to.data.currency}: give to_amount, the amount that arrived`,
         );
       }
-      const category = str(args.category)
-        ? findOrThrow(l.categoryRows, args.category, "category")
-        : undefined;
-      const uuid = crypto.randomUUID();
-      const data: Json = {
-        uuid,
+      if (sameCurrency && toAmount !== amount) {
+        throw new ToolError(
+          "Both accounts use the same currency: leave out to_amount",
+        );
+      }
+
+      const fromUuid = crypto.randomUUID();
+      const toUuid = crypto.randomUUID();
+      const transfer = {
+        uuid: crypto.randomUUID(),
+        key: TRANSFER_KEY,
+        fromAccountUuid: from.uuid,
+        toAccountUuid: to.uuid,
+        conversionRate: toAmount / amount,
+      };
+      const common = {
         createdDate: now.toISOString(),
         transactionDate: (parseDate(args.date, "date") ?? now).toISOString(),
-        isDeleted: false,
-        deletedDate: null,
-        title: String(str(args.title) ?? "").slice(0, 256),
+        title: String(str(args.title) ?? `${from.data.name} → ${to.data.name}`)
+          .slice(0, 256),
         description: str(args.notes) ?? null,
-        location: null,
-        amount: (args.type === "income" ? 1 : -1) * round2(amount),
         isPending: args.pending === true,
-        currency: account.data.currency,
-        subtype: null,
-        extra: null,
-        extraTags: ["flow:mcp"],
-        tagsUuids: [],
-        attachmentsUuids: [],
-        categoryUuid: category?.uuid ?? null,
-        accountUuid: account.uuid,
       };
-      await repo.insert("transaction", uuid, data);
-      return { created: describeTransaction({ uuid, data }, l) };
+      const fromData = newTransaction(fromUuid, {
+        ...common,
+        amount: -amount,
+        currency: from.data.currency,
+        accountUuid: from.uuid,
+        extra: JSON.stringify([{
+          ...transfer,
+          relatedTransactionUuid: toUuid,
+        }]),
+      });
+      const toData = newTransaction(toUuid, {
+        ...common,
+        amount: toAmount,
+        currency: to.data.currency,
+        accountUuid: to.uuid,
+        extra: JSON.stringify([{
+          ...transfer,
+          relatedTransactionUuid: fromUuid,
+        }]),
+      });
+      await repo.insert("transaction", fromUuid, fromData);
+      await repo.insert("transaction", toUuid, toData);
+      return {
+        created: [
+          describeTransaction({ uuid: fromUuid, data: fromData }, l),
+          describeTransaction({ uuid: toUuid, data: toData }, l),
+        ],
+      };
+    },
+  },
+  {
+    name: "create_account",
+    title: "Create account",
+    description:
+      "Adds an account (name must be new). With initial_balance, an opening “balance update” transaction sets its balance.",
+    scope: "mcp:write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", maxLength: 48 },
+        currency: {
+          type: "string",
+          description:
+            "ISO 4217 code, e.g. EUR; default: the currency of the user's first account",
+        },
+        type: {
+          type: "string",
+          enum: ACCOUNT_TYPES,
+          default: "debit",
+          description:
+            "debit: checking/cash; savings; creditLine: credit cards; loan; asset; other",
+        },
+        initial_balance: {
+          type: "number",
+          description: "Current balance; negative for debt",
+        },
+        emoji: { type: "string", description: "One emoji, e.g. 🏦" },
+        exclude_from_total: { type: "boolean", default: false },
+      },
+      required: ["name"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async run(repo, args, now) {
+      const name = String(str(args.name) ?? "").slice(0, 48);
+      if (!name) throw new ToolError("name is required");
+      const accounts = await repo.entities("account");
+      const existing = findByNameOrUuid(accounts, name);
+      if (existing) {
+        return {
+          existing: {
+            uuid: existing.uuid,
+            name: existing.data.name,
+            currency: existing.data.currency,
+          },
+        };
+      }
+      const currency = String(
+        str(args.currency) ?? accounts[0]?.data.currency ?? "",
+      ).toUpperCase();
+      if (!/^[A-Z]{3}$/.test(currency)) {
+        throw new ToolError("currency must be an ISO 4217 code like EUR");
+      }
+      const type = ACCOUNT_TYPES.includes(String(args.type))
+        ? String(args.type)
+        : "debit";
+      const balance = args.initial_balance === undefined ||
+          args.initial_balance === null
+        ? 0
+        : Number(args.initial_balance);
+      if (!Number.isFinite(balance)) {
+        throw new ToolError("initial_balance must be a number");
+      }
+
+      const uuid = crypto.randomUUID();
+      const sortOrder = accounts.reduce(
+        (max, a) => Math.max(max, Number(a.data.sortOrder ?? 0)),
+        -1,
+      ) + 1;
+      await repo.insert("account", uuid, {
+        uuid,
+        createdDate: now.toISOString(),
+        name,
+        currency,
+        creditLimit: null,
+        sortOrder,
+        type,
+        excludeFromTotalBalance: args.exclude_from_total === true,
+        archived: false,
+        colorSchemeName: null,
+        iconCode: emojiIconCode(
+          args.emoji,
+          DEFAULT_ACCOUNT_EMOJI[type] ?? "🏦",
+        ),
+      });
+      if (round2(balance) !== 0) {
+        const txUuid = crypto.randomUUID();
+        await repo.insert(
+          "transaction",
+          txUuid,
+          newTransaction(txUuid, {
+            createdDate: now.toISOString(),
+            transactionDate: now.toISOString(),
+            title: "Balance",
+            amount: round2(balance),
+            currency,
+            accountUuid: uuid,
+            subtype: "updateBalance",
+          }),
+        );
+      }
+      return {
+        created: { uuid, name, currency, type, balance: round2(balance) },
+      };
     },
   },
   {
@@ -601,7 +914,7 @@ export const TOOLS: Tool[] = [
     name: "delete_transaction",
     title: "Delete transaction",
     description:
-      "Moves a transaction to the trash (it can be restored from the Flow app). Transfers can't be deleted here.",
+      "Moves a transaction to the trash (it can be restored from the Flow app). Deleting either side of a transfer deletes both.",
     scope: "mcp:write",
     inputSchema: {
       type: "object",
@@ -614,15 +927,17 @@ export const TOOLS: Tool[] = [
         t.uuid === args.uuid
       );
       if (!tx) throw new ToolError(`No transaction ${args.uuid}`);
-      if (isTransfer(tx.data)) {
-        throw new ToolError("Transfers can only be deleted in the Flow app.");
+      const all = await liveTransactions(repo);
+      const other = transferPartner(tx.data);
+      const doomed = [tx, ...all.filter((t) => other && t.uuid === other)];
+      for (const row of doomed) {
+        await repo.update("transaction", row.uuid, {
+          ...row.data,
+          isDeleted: true,
+          deletedDate: now.toISOString(),
+        });
       }
-      await repo.update("transaction", tx.uuid, {
-        ...tx.data,
-        isDeleted: true,
-        deletedDate: now.toISOString(),
-      });
-      return { deleted: tx.uuid, title: tx.data.title };
+      return { deleted: doomed.map((t) => t.uuid), title: tx.data.title };
     },
   },
   {
@@ -648,18 +963,12 @@ export const TOOLS: Tool[] = [
       if (existing) {
         return { existing: { uuid: existing.uuid, name: existing.data.name } };
       }
-      const emoji = [
-        ...new Intl.Segmenter().segment(String(args.emoji ?? "").trim()),
-      ][0]
-        ?.segment;
       const uuid = crypto.randomUUID();
       await repo.insert("category", uuid, {
         uuid,
         createdDate: now.toISOString(),
         name,
-        iconCode: emoji && /\p{Extended_Pictographic}/u.test(emoji)
-          ? `CharacterFlowIcon:${emoji}`
-          : "CharacterFlowIcon:🏷️",
+        iconCode: emojiIconCode(args.emoji, "🏷️"),
         colorSchemeName: null,
       });
       return { created: { uuid, name } };

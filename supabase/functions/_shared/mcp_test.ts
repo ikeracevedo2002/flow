@@ -358,3 +358,140 @@ Deno.test("create_category reuses names and keeps one emoji", async () => {
   await call(repo, "create_category", { name: "Otros", emoji: "x" });
   assertEquals(tables.category.at(-1)!.data.iconCode, "CharacterFlowIcon:🏷️");
 });
+
+Deno.test("create_transactions saves the valid ones and reports the rest", async () => {
+  const { repo, tables } = memoryRepo(seed());
+  const result = await call(repo, "create_transactions", {
+    transactions: [
+      { title: "Bus", amount: 1.5, category: "Transporte" },
+      { title: "Libro", amount: 20, account: "Revolut", date: "2026-12-15" },
+      { title: "Sin importe", amount: 0 },
+      { title: "Sueldo extra", amount: 300, type: "income" },
+    ],
+  });
+  // "Transporte" doesn't exist in the seed: that one fails too
+  assertEquals(result.structuredContent.created_count, 2);
+  assertEquals(
+    (result.structuredContent.errors as Json[]).map((e) => e.index),
+    [0, 2],
+  );
+  assertEquals(tables.transaction.length, 9);
+  const libro = tables.transaction.find((t) => t.data.title === "Libro")!;
+  assertEquals(libro.data.currency, "USD");
+  assertEquals(libro.data.amount, -20);
+});
+
+Deno.test("create_transfer writes two linked sides like the app", async () => {
+  const { repo, tables } = memoryRepo({
+    ...seed(),
+    account: [
+      ...seed().account,
+      { uuid: "acc-3", data: { name: "Efectivo", currency: "EUR" } },
+    ],
+  });
+  const result = await call(repo, "create_transfer", {
+    from: "BBVA",
+    to: "efectivo",
+    amount: 50,
+    date: "2026-12-18",
+  });
+  assert(!result.isError, result.content[0].text);
+  const [out, into] = tables.transaction.slice(-2);
+  assertEquals(out.data.amount, -50);
+  assertEquals(into.data.amount, 50);
+  assertEquals(out.data.accountUuid, "acc-1");
+  assertEquals(into.data.accountUuid, "acc-3");
+  assertEquals(out.data.title, "BBVA → Efectivo");
+  const [outExt] = JSON.parse(String(out.data.extra));
+  const [inExt] = JSON.parse(String(into.data.extra));
+  assertEquals(outExt.key, "@flow/default-transfer");
+  assertEquals(outExt.uuid, inExt.uuid);
+  assertEquals(outExt.fromAccountUuid, "acc-1");
+  assertEquals(outExt.toAccountUuid, "acc-3");
+  assertEquals(outExt.conversionRate, 1);
+  assertEquals(outExt.relatedTransactionUuid, into.uuid);
+  assertEquals(inExt.relatedTransactionUuid, out.uuid);
+
+  // Transfers don't count as spending, and both sides go to the trash together
+  const summary = await call(repo, "spending_summary");
+  const eur = (summary.structuredContent.currencies as Json[])[0];
+  assertEquals(eur.spending, 845.5);
+  await call(repo, "delete_transaction", { uuid: into.uuid });
+  assertEquals(out.data.isDeleted, true);
+  assertEquals(into.data.isDeleted, true);
+});
+
+Deno.test("create_transfer between currencies needs to_amount", async () => {
+  const { repo, tables } = memoryRepo(seed());
+  const missing = await call(repo, "create_transfer", {
+    from: "BBVA",
+    to: "Revolut",
+    amount: 100,
+  });
+  assert(missing.isError);
+  assertMatch(missing.content[0].text, /to_amount/);
+
+  await call(repo, "create_transfer", {
+    from: "BBVA",
+    to: "Revolut",
+    amount: 100,
+    to_amount: 104.5,
+  });
+  const [out, into] = tables.transaction.slice(-2);
+  assertEquals(into.data.amount, 104.5);
+  assertEquals(into.data.currency, "USD");
+  assertEquals(JSON.parse(String(out.data.extra))[0].conversionRate, 1.045);
+
+  const same = await call(repo, "create_transfer", {
+    from: "BBVA",
+    to: "BBVA",
+    amount: 1,
+  });
+  assert(same.isError);
+});
+
+Deno.test("create_account with an opening balance", async () => {
+  const { repo, tables } = memoryRepo(seed());
+  const result = await call(repo, "create_account", {
+    name: "Tarjeta Oro",
+    type: "creditLine",
+    initial_balance: -250.5,
+  });
+  const created = result.structuredContent.created as Json;
+  assertEquals(created.currency, "EUR");
+  const account = tables.account.at(-1)!;
+  assertEquals(account.data.type, "creditLine");
+  assertEquals(account.data.sortOrder, 2);
+  assertEquals(account.data.iconCode, "CharacterFlowIcon:💳");
+  const opening = tables.transaction.at(-1)!;
+  assertEquals(opening.data.subtype, "updateBalance");
+  assertEquals(opening.data.amount, -250.5);
+  assertEquals(opening.data.accountUuid, account.uuid);
+
+  const listed = await call(repo, "list_accounts");
+  assertEquals(
+    (listed.structuredContent.accounts as Json[]).at(-1)!.balance,
+    -250.5,
+  );
+
+  const again = await call(repo, "create_account", { name: "tarjeta oro" });
+  assertEquals((again.structuredContent.existing as Json).uuid, account.uuid);
+
+  const bad = await call(repo, "create_account", {
+    name: "X",
+    currency: "euros",
+  });
+  assert(bad.isError);
+
+  const empty = memoryRepo({});
+  const first = await call(empty.repo, "create_account", { name: "Cash" });
+  assert(first.isError, "no currency to default to");
+  await call(empty.repo, "create_account", {
+    name: "Cash",
+    currency: "mxn",
+    emoji: "💵",
+  });
+  assertEquals(empty.tables.account[0].data.currency, "MXN");
+  assertEquals(empty.tables.account[0].data.iconCode, "CharacterFlowIcon:💵");
+  assertEquals(empty.tables.transaction.length, 0);
+});

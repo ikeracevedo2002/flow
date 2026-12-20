@@ -173,12 +173,15 @@ Herramientas:
 | `search_transactions` | lectura | Busca por texto, fechas, cuenta, categoría, tipo o pendientes |
 | `spending_summary` | lectura | Ingresos/gastos por moneda, agrupados por categoría, cuenta o mes (sin transferencias) |
 | `create_transaction` | escritura | Nuevo gasto o ingreso (moneda de la cuenta) |
+| `create_transactions` | escritura | Hasta 100 gastos/ingresos de una vez (p. ej. de un extracto); los inválidos se saltan y se informan |
+| `create_transfer` | escritura | Transferencia entre dos cuentas tuyas, igual que en la app; entre divisas, con el importe recibido |
+| `create_account` | escritura | Nueva cuenta (tipo, divisa, emoji) con saldo inicial opcional |
 | `update_transaction` | escritura | Cambia título, importe, cuenta, categoría, fecha, notas o pendiente |
 | `confirm_transactions` | escritura | Marca pendientes como revisadas |
-| `delete_transaction` | escritura | Manda a la papelera (se puede recuperar en la app) |
+| `delete_transaction` | escritura | Manda a la papelera (se puede recuperar en la app); en una transferencia, ambos lados |
 | `create_category` | escritura | Nueva categoría con emoji |
 
-Los cambios se escriben en `sync_entities` con el mismo formato que la app (`updated_by = 'mcp'`), así que llegan a la web y a los móviles. Las transferencias solo se ven; se editan en la app. Cada token tiene sus permisos (`ingest_tokens.scopes`): un token de pagos no sirve para MCP ni al revés, y nadie puede ampliar los permisos de un token ya creado. Revócalo en la misma lista cuando quieras.
+Los cambios se escriben en `sync_entities` con el mismo formato que la app (`updated_by = 'mcp'`), así que llegan a la web y a los móviles. Las transferencias se pueden crear y borrar, pero se editan en la app. Cada token tiene sus permisos (`ingest_tokens.scopes`): un token de pagos no sirve para MCP ni al revés, y nadie puede ampliar los permisos de un token ya creado. Revócalo en la misma lista cuando quieras.
 
 ## Reglas de importación (web › Pagos automáticos)
 
