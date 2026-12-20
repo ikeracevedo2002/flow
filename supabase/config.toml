@@ -26,3 +26,6 @@ verify_jwt = false
 # Checks the session itself, so personal flw_ tokens (Shortcuts) work too
 [functions.ingest-receipt]
 verify_jwt = false
+
+[functions.mcp]
+verify_jwt = false

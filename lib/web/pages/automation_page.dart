@@ -72,43 +72,38 @@ class _AutomationPageState extends State<AutomationPage> {
   }
 
   Future<void> _createToken() async {
-    final TextEditingController name = TextEditingController(text: "Gmail");
-    final bool? ok = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(S.get("createToken")),
-        content: TextField(
-          controller: name,
-          decoration: InputDecoration(labelText: S.get("tokenName")),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(S.get("cancel")),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(S.get("createToken")),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
+    final ({String name, TokenKind kind})? choice =
+        await showDialog<({String name, TokenKind kind})>(
+          context: context,
+          builder: (context) => const CreateTokenDialog(),
+        );
+    if (choice == null) return;
 
-    final String token = await widget.store.createIngestToken(name.text);
+    final String token = await widget.store.createAccessToken(
+      choice.name,
+      choice.kind,
+    );
     if (!mounted) return;
     await showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(S.get("createToken")),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: 12.0,
-          children: [
-            Text(S.get("tokenCreated")),
-            _CopyField(value: token),
-          ],
+        content: SizedBox(
+          width: 560.0,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12.0,
+            children: [
+              Text(S.get("tokenCreated")),
+              _CopyField(value: token),
+              if (choice.kind.isClaude) ...[
+                const SizedBox(height: 4.0),
+                Text(S.get("claudeCommand")),
+                _CopyField(value: claudeMcpCommand(_cloudUrl, token)),
+              ],
+            ],
+          ),
         ),
         actions: [
           FilledButton(
@@ -151,6 +146,11 @@ class _AutomationPageState extends State<AutomationPage> {
             icon: Icons.mail_rounded,
             title: S.get("gmailSetup"),
             body: S.get("gmailSteps"),
+          ),
+          _GuideCard(
+            icon: Icons.auto_awesome_rounded,
+            title: S.get("claudeSetup"),
+            body: S.get("claudeSteps"),
           ),
           Card(
             child: Padding(
@@ -307,12 +307,16 @@ class _AutomationPageState extends State<AutomationPage> {
           for (final Map<String, dynamic> token in _tokens)
             ListTile(
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.key_rounded),
+              leading: Icon(
+                TokenKind.of(token).isClaude
+                    ? Icons.auto_awesome_rounded
+                    : Icons.key_rounded,
+              ),
               title: Text("${token["name"]}  ·  flw_…${token["token_hint"]}"),
               subtitle: Text(
                 token["revoked"] == true
                     ? S.get("revoked")
-                    : "${S.get("lastUsed")}: ${token["last_used_at"] == null ? S.get("never") : formatDateTime(DateTime.parse(token["last_used_at"] as String).toLocal())}",
+                    : "${S.get("tokenKind.${TokenKind.of(token).name}")} · ${S.get("lastUsed")}: ${token["last_used_at"] == null ? S.get("never") : formatDateTime(DateTime.parse(token["last_used_at"] as String).toLocal())}",
               ),
               trailing: token["revoked"] == true
                   ? null
@@ -351,6 +355,85 @@ class _AutomationPageState extends State<AutomationPage> {
       ),
     );
   }
+}
+
+/// Asks for a token's name and what it's for.
+class CreateTokenDialog extends StatefulWidget {
+  const CreateTokenDialog({super.key});
+
+  @override
+  State<CreateTokenDialog> createState() => CreateTokenDialogState();
+}
+
+class CreateTokenDialogState extends State<CreateTokenDialog> {
+  final TextEditingController _name = TextEditingController(text: "Gmail");
+  TokenKind _kind = TokenKind.ingest;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _pick(TokenKind? kind) {
+    if (kind == null) return;
+    // Keep a name the user typed; swap the suggested one
+    if (_name.text == "Gmail" || _name.text == "Claude Code") {
+      _name.text = kind.isClaude ? "Claude Code" : "Gmail";
+    }
+    setState(() => _kind = kind);
+  }
+
+  void _submit() => Navigator.pop(context, (name: _name.text, kind: _kind));
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(S.get("createToken")),
+    content: SizedBox(
+      width: 420.0,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            controller: _name,
+            autofocus: true,
+            decoration: InputDecoration(labelText: S.get("tokenName")),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 16.0),
+          Text(
+            S.get("tokenKind"),
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+          RadioGroup<TokenKind>(
+            groupValue: _kind,
+            onChanged: _pick,
+            child: Column(
+              children: [
+                for (final TokenKind kind in TokenKind.values)
+                  RadioListTile<TokenKind>(
+                    contentPadding: EdgeInsets.zero,
+                    value: kind,
+                    title: Text(S.get("tokenKind.${kind.name}")),
+                    subtitle: kind == TokenKind.claudeWrite
+                        ? Text(S.get("tokenKind.claudeWriteHint"))
+                        : null,
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(S.get("cancel")),
+      ),
+      FilledButton(onPressed: _submit, child: Text(S.get("createToken"))),
+    ],
+  );
 }
 
 class _GuideCard extends StatelessWidget {

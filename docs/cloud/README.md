@@ -46,7 +46,7 @@ La web no puede usar ObjectBox (no funciona en navegadores), así que lee y escr
    ```
 
    ```bash
-   supabase functions deploy ingest ingest-email ingest-receipt
+   supabase functions deploy ingest ingest-email ingest-receipt mcp
    ```
 
    O usa el workflow **Deploy Flow Cloud** (`.github/workflows/deploy-cloud.yaml`) con los secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD` y `SUPABASE_PROJECT_REF`.
@@ -150,6 +150,35 @@ Se usa un **Google Apps Script que corre en tu propia cuenta de Google**: nadie 
 **Lectura incremental.** Cada ejecución guarda hasta qué fecha y hora leyó (propiedad `FLOW_LAST_SYNC`, la gestiona el script) y la siguiente solo busca correos recibidos a partir de ese momento (con 15 minutos de margen por si Gmail indexa tarde; los repetidos se descartan por `messageId`). Si Flow Cloud falla, el punto de control se queda en el último correo entregado y la siguiente ejecución sigue desde ahí, así que no se pierde ninguno. También lee los mensajes nuevos que lleguen a un hilo ya importado. `showSyncStatus` muestra hasta cuándo se ha leído y `resetSync` vuelve a empezar desde `FLOW_START_DATE`. Si actualizas desde una versión anterior, vuelve a copiar `FlowGmailSync.gs` y quita `newer_than:` de tu `FLOW_QUERY`.
 
 El servidor detecta importe, moneda, comercio, últimos 4 dígitos y si es devolución; ignora códigos de verificación, publicidad y pagos rechazados. Cada mensaje se procesa una sola vez (idempotencia por `messageId`).
+
+## 6. Claude (servidor MCP)
+
+La función `mcp` convierte Flow en un servidor [MCP](https://modelcontextprotocol.io) (Streamable HTTP, sin estado), así que Claude puede consultar y editar tus finanzas sincronizadas.
+
+1. En la web: *Pagos automáticos › Tokens de acceso › Crear token* y elige **Claude · solo lectura** o **Claude · lectura y escritura**.
+2. Copia el comando que aparece y ejecútalo en tu terminal:
+
+   ```bash
+   claude mcp add --transport http flow https://<tu-project-ref>.supabase.co/functions/v1/mcp --header "Authorization: Bearer flw_..."
+   ```
+
+3. En Claude Code, `/mcp` muestra `flow` conectado. Pregunta cosas como «¿cuánto gasté en comida este mes?».
+
+Herramientas:
+
+| Herramienta | Permiso | Qué hace |
+| --- | --- | --- |
+| `list_accounts` | lectura | Cuentas con su saldo (sin pendientes) |
+| `list_categories` | lectura | Categorías |
+| `search_transactions` | lectura | Busca por texto, fechas, cuenta, categoría, tipo o pendientes |
+| `spending_summary` | lectura | Ingresos/gastos por moneda, agrupados por categoría, cuenta o mes (sin transferencias) |
+| `create_transaction` | escritura | Nuevo gasto o ingreso (moneda de la cuenta) |
+| `update_transaction` | escritura | Cambia título, importe, cuenta, categoría, fecha, notas o pendiente |
+| `confirm_transactions` | escritura | Marca pendientes como revisadas |
+| `delete_transaction` | escritura | Manda a la papelera (se puede recuperar en la app) |
+| `create_category` | escritura | Nueva categoría con emoji |
+
+Los cambios se escriben en `sync_entities` con el mismo formato que la app (`updated_by = 'mcp'`), así que llegan a la web y a los móviles. Las transferencias solo se ven; se editan en la app. Cada token tiene sus permisos (`ingest_tokens.scopes`): un token de pagos no sirve para MCP ni al revés, y nadie puede ampliar los permisos de un token ya creado. Revócalo en la misma lista cuando quieras.
 
 ## Reglas de importación (web › Pagos automáticos)
 

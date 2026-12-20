@@ -130,6 +130,33 @@ class S {
           "3. Script properties: FLOW_ENDPOINT (below) and FLOW_TOKEN. Run setup() once and authorize.\n"
           "4. Bank payment notifications will be read every 5 minutes.",
     ),
+    "claudeSetup": ("Claude (MCP)", "Claude (MCP)"),
+    "claudeSteps": (
+      "1. Crea un token de tipo «Claude» abajo (solo lectura o lectura y escritura).\n"
+          "2. Copia el comando que aparece y ejecútalo en tu terminal: Claude Code tendrá acceso a Flow.\n"
+          "3. Pregúntale cosas como «¿cuánto gasté en comida este mes?» o «confirma los pagos pendientes de Mercadona».",
+      "1. Create a “Claude” token below (read-only or read & write).\n"
+          "2. Copy the command shown and run it in your terminal: Claude Code gets access to Flow.\n"
+          "3. Ask things like “how much did I spend on food this month?” or “confirm the pending Mercadona payments”.",
+    ),
+    "tokenKind": ("Para qué es", "What it's for"),
+    "tokenKind.ingest": (
+      "Pagos (Apple Pay, Gmail, API)",
+      "Payments (Apple Pay, Gmail, API)",
+    ),
+    "tokenKind.claudeRead": ("Claude · solo lectura", "Claude · read-only"),
+    "tokenKind.claudeWrite": (
+      "Claude · lectura y escritura",
+      "Claude · read & write",
+    ),
+    "tokenKind.claudeWriteHint": (
+      "Claude podrá crear, editar y borrar transacciones y crear categorías.",
+      "Claude will be able to create, edit and delete transactions and create categories.",
+    ),
+    "claudeCommand": (
+      "Ejecuta esto en tu terminal para conectar Claude Code:",
+      "Run this in your terminal to connect Claude Code:",
+    ),
     "endpoints": ("Endpoints", "Endpoints"),
     "copy": ("Copiar", "Copy"),
     "copied": ("Copiado", "Copied"),

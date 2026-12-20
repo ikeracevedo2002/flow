@@ -68,14 +68,14 @@ class NoAccountsError extends Error {
   }
 }
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
-interface EntityRow {
+export interface EntityRow {
   uuid: string;
   data: Json;
 }
 
-interface IngestSettings {
+export interface IngestSettings {
   default_account_uuid: string | null;
   mark_pending: boolean;
   dedupe_window_hours: number;
@@ -123,15 +123,25 @@ async function sha256Hex(value: string): Promise<string> {
     .join("");
 }
 
+/** What a personal `flw_` token may be used for. */
+export type TokenScope = "ingest" | "mcp:read" | "mcp:write";
+
+export interface Caller {
+  userId: string;
+  /** What the token allows; a signed-in session may do everything. */
+  scopes: TokenScope[];
+}
+
 /**
- * Resolves the user from a personal ingest token (`flw_...`) or, when
- * [allowSession] is set, from a signed-in session's JWT (app and web).
+ * Identifies the caller from a personal `flw_` token (or, with
+ * [allowSession], a Supabase session JWT). Returns null if the token is
+ * unknown, revoked, or lacks [scope].
  */
-export async function authenticate(
+export async function authenticateCaller(
   db: SupabaseClient,
   req: Request,
-  { allowSession = false } = {},
-): Promise<string | null> {
+  { allowSession = false, scope = "ingest" as TokenScope } = {},
+): Promise<Caller | null> {
   const header = req.headers.get("x-flow-token") ??
     req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ??
     "";
@@ -141,24 +151,38 @@ export async function authenticate(
   if (!token.startsWith("flw_")) {
     if (!allowSession) return null;
     const { data, error } = await db.auth.getUser(token);
-    return error ? null : data.user?.id ?? null;
+    const userId = error ? null : data.user?.id;
+    return userId
+      ? { userId, scopes: ["ingest", "mcp:read", "mcp:write"] }
+      : null;
   }
 
   const { data, error } = await db
     .from("ingest_tokens")
-    .select("id, user_id")
+    .select("id, user_id, scopes")
     .eq("token_hash", await sha256Hex(token))
     .eq("revoked", false)
     .maybeSingle();
 
   if (error || !data) return null;
+  const scopes = ((data.scopes as string[] | null) ?? ["ingest"]) as TokenScope[];
+  if (!scopes.includes(scope)) return null;
 
   await db
     .from("ingest_tokens")
     .update({ last_used_at: new Date().toISOString() })
     .eq("id", data.id);
 
-  return data.user_id as string;
+  return { userId: data.user_id as string, scopes };
+}
+
+/** [authenticateCaller] for the ingestion endpoints: just the user id. */
+export async function authenticate(
+  db: SupabaseClient,
+  req: Request,
+  { allowSession = false } = {},
+): Promise<string | null> {
+  return (await authenticateCaller(db, req, { allowSession }))?.userId ?? null;
 }
 
 /** The user's OpenCode Go key and models, or null if they saved no key. */
@@ -236,10 +260,10 @@ export async function loadCategoryNames(
     .filter(Boolean);
 }
 
-const normalize = (value: string) =>
+export const normalize = (value: string) =>
   value.normalize("NFD").replace(/\p{Diacritic}/gu, "").trim().toLowerCase();
 
-function findByNameOrUuid(
+export function findByNameOrUuid(
   rows: EntityRow[],
   key: string | undefined,
   nameField = "name",
@@ -250,7 +274,7 @@ function findByNameOrUuid(
     rows.find((row) => normalize(String(row.data[nameField] ?? "")) === wanted);
 }
 
-async function loadEntities(
+export async function loadEntities(
   db: SupabaseClient,
   userId: string,
   entityType: string,
@@ -265,7 +289,7 @@ async function loadEntities(
   return (data ?? []) as EntityRow[];
 }
 
-async function loadSettings(
+export async function loadSettings(
   db: SupabaseClient,
   userId: string,
 ): Promise<IngestSettings> {
@@ -277,7 +301,7 @@ async function loadSettings(
   return { ...DEFAULT_SETTINGS, ...(data ?? {}) } as IngestSettings;
 }
 
-function resolveAccount(
+export function resolveAccount(
   accounts: EntityRow[],
   settings: IngestSettings,
   input: PaymentInput,

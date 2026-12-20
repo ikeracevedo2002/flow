@@ -441,14 +441,37 @@ class CloudStore extends ChangeNotifier {
       .from("ingest_settings")
       .upsert({"user_id": client.auth.currentUser!.id, ...settings.toJson()});
 
-  Future<List<Map<String, dynamic>>> ingestTokens() => client
-      .from("ingest_tokens")
-      .select("id, name, token_hint, created_at, last_used_at, revoked")
-      .order("created_at", ascending: false);
+  Future<List<Map<String, dynamic>>> ingestTokens() async {
+    const String columns =
+        "id, name, token_hint, created_at, last_used_at, revoked";
+    try {
+      return await client
+          .from("ingest_tokens")
+          .select("$columns, scopes")
+          .order("created_at", ascending: false);
+    } on PostgrestException {
+      // Database not migrated yet (no scopes column): every token is "ingest"
+      return await client
+          .from("ingest_tokens")
+          .select(columns)
+          .order("created_at", ascending: false);
+    }
+  }
 
   Future<String> createIngestToken(String name) async =>
       await client.rpc("create_ingest_token", params: {"token_name": name})
           as String;
+
+  /// A personal `flw_` token for [kind]; the plain token is only returned
+  /// here, the database keeps its hash.
+  Future<String> createAccessToken(String name, TokenKind kind) async {
+    if (kind == TokenKind.ingest) return createIngestToken(name);
+    return await client.rpc(
+          "create_access_token",
+          params: {"token_name": name, "token_scopes": kind.scopes},
+        )
+        as String;
+  }
 
   Future<void> revokeIngestToken(String id) =>
       client.from("ingest_tokens").update({"revoked": true}).eq("id", id);
@@ -459,3 +482,29 @@ class CloudStore extends ChangeNotifier {
       .order("received_at", ascending: false)
       .limit(50);
 }
+
+/// What a personal token is for (the `scopes` the database stores).
+enum TokenKind {
+  ingest(["ingest"]),
+  claudeRead(["mcp:read"]),
+  claudeWrite(["mcp:read", "mcp:write"]);
+
+  final List<String> scopes;
+
+  const TokenKind(this.scopes);
+
+  bool get isClaude => this != ingest;
+
+  /// The kind of a row from [CloudStore.ingestTokens].
+  static TokenKind of(Map<String, dynamic> token) {
+    final List<dynamic> scopes = token["scopes"] as List<dynamic>? ?? const [];
+    if (scopes.contains("mcp:write")) return claudeWrite;
+    if (scopes.contains("mcp:read")) return claudeRead;
+    return ingest;
+  }
+}
+
+/// The Claude Code command that adds Flow as an MCP server.
+String claudeMcpCommand(String cloudUrl, String token) =>
+    "claude mcp add --transport http flow $cloudUrl/functions/v1/mcp "
+    '--header "Authorization: Bearer $token"';

@@ -41,4 +41,4 @@ jobs:
           version: 3.7.0
       - run: supabase link --project-ref "$PROJECT_REF"
       - run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --yes
-      - run: supabase functions deploy ingest ingest-email ingest-receipt --remote="$PROJECT_REF" --yes
+      - run: supabase functions deploy ingest ingest-email ingest-receipt mcp --remote="$PROJECT_REF" --yes
