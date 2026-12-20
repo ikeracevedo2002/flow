@@ -22,6 +22,7 @@ import {
   adminClient,
   authenticate,
   corsHeaders,
+  httpStatusOf,
   ingestPayment,
   jsonResponse,
 } from "../_shared/ingest.ts";
@@ -67,5 +68,5 @@ Deno.serve(async (req) => {
     date: str(body.date),
   });
 
-  return jsonResponse(result, result.status === "error" ? 422 : 200);
+  return jsonResponse(result, httpStatusOf(result));
 });

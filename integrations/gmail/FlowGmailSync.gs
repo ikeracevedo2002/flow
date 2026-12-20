@@ -184,7 +184,14 @@ function syncPayments() {
     });
 
     const code = response.getResponseCode();
-    // 422 = understood but rejected (e.g. no accounts yet); don't retry forever
+    // 409 = no accounts synced yet: keep the mail for later. 422 = understood
+    // but rejected (not a payment, bad data); retrying wouldn't help.
+    if (code === 409) {
+      complete = false;
+      console.warn("Flow Cloud has no accounts yet: open the Flow app and enable " +
+        "Flow Cloud sync. Mail from " + readUpTo.toISOString() + " will be read again.");
+      break;
+    }
     if (code >= 500 || code === 401 || code === 429) {
       complete = false;
       console.warn("Flow Cloud " + code + ": " + response.getContentText() +

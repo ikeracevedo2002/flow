@@ -30,6 +30,20 @@ export interface IngestResult {
   status: "imported" | "duplicate" | "ignored" | "error";
   transactionUuid?: string;
   summary: string;
+  /** Set on errors worth retrying later, e.g. before any account synced. */
+  code?: "no_accounts";
+}
+
+/** HTTP status for an ingest result: retryable errors get 409. */
+export function httpStatusOf(result: IngestResult): number {
+  if (result.status !== "error") return 200;
+  return result.code === "no_accounts" ? 409 : 422;
+}
+
+class NoAccountsError extends Error {
+  constructor() {
+    super("No accounts synced yet. Open Flow and enable cloud sync first.");
+  }
 }
 
 type Json = Record<string, unknown>;
@@ -329,6 +343,11 @@ async function recordEvent(
   if (insertError) console.warn("Failed to record ingest event", insertError);
 }
 
+/**
+ * Whether this payment was already handled. A previous attempt that failed
+ * (e.g. before any account was synced) doesn't count: its record is removed
+ * so the payment can be imported now.
+ */
 export async function isAlreadyProcessed(
   db: SupabaseClient,
   userId: string,
@@ -338,12 +357,16 @@ export async function isAlreadyProcessed(
   if (!externalId) return false;
   const { data } = await db
     .from("ingest_events")
-    .select("id")
+    .select("id, status")
     .eq("user_id", userId)
     .eq("source", source)
     .eq("external_id", externalId)
     .maybeSingle();
-  return data != null;
+  if (data == null) return false;
+  if (data.status !== "error") return true;
+
+  await db.from("ingest_events").delete().eq("id", data.id);
+  return false;
 }
 
 export async function recordIgnored(
@@ -379,9 +402,7 @@ export async function ingestPayment(
 
     const account = resolveAccount(accounts, settings, input);
     if (!account) {
-      throw new Error(
-        "No accounts synced yet. Open Flow and enable cloud sync first.",
-      );
+      throw new NoAccountsError();
     }
 
     const date = input.date && !Number.isNaN(Date.parse(input.date))
@@ -485,7 +506,11 @@ export async function ingestPayment(
     return result;
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e);
-    const result: IngestResult = { status: "error", summary: message };
+    const result: IngestResult = {
+      status: "error",
+      summary: message,
+      ...(e instanceof NoAccountsError ? { code: "no_accounts" as const } : {}),
+    };
     await recordEvent(db, userId, input, result, message);
     return result;
   }

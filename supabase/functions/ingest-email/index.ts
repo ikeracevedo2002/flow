@@ -12,6 +12,7 @@ import {
   adminClient,
   authenticate,
   corsHeaders,
+  httpStatusOf,
   ingestPayment,
   isAlreadyProcessed,
   jsonResponse,
@@ -109,5 +110,5 @@ Deno.serve(async (req) => {
     },
   });
 
-  return jsonResponse(result, result.status === "error" ? 422 : 200);
+  return jsonResponse(result, httpStatusOf(result));
 });
