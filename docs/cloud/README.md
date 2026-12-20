@@ -138,8 +138,11 @@ Se usa un **Google Apps Script que corre en tu propia cuenta de Google**: nadie 
 3. *Configuración del proyecto › Propiedades del script*:
    - `FLOW_ENDPOINT` = `https://<proyecto>.supabase.co/functions/v1/ingest-email`
    - `FLOW_TOKEN` = `flw_...`
-   - `FLOW_QUERY` (opcional) = búsqueda de Gmail limitada a tus bancos, p. ej. `from:(bbva.com OR revolut.com) newer_than:3d`
+   - `FLOW_QUERY` (opcional) = búsqueda de Gmail limitada a tus bancos, p. ej. `from:(bbva.com OR revolut.com)` (no pongas fechas: el script añade el rango solo)
+   - `FLOW_START_DATE` (opcional) = desde qué día leer en la primera ejecución, p. ej. `2026-12-01`. Por defecto, los últimos 3 días.
 4. Ejecuta `setup` una vez y autoriza. Cada 5 minutos procesará los correos nuevos y los etiquetará `Flow/importado`. `testLastPayments` muestra qué enviaría sin enviarlo.
+
+**Lectura incremental.** Cada ejecución guarda hasta qué fecha y hora leyó (propiedad `FLOW_LAST_SYNC`, la gestiona el script) y la siguiente solo busca correos recibidos a partir de ese momento (con 15 minutos de margen por si Gmail indexa tarde; los repetidos se descartan por `messageId`). Si Flow Cloud falla, el punto de control se queda en el último correo entregado y la siguiente ejecución sigue desde ahí, así que no se pierde ninguno. También lee los mensajes nuevos que lleguen a un hilo ya importado. `showSyncStatus` muestra hasta cuándo se ha leído y `resetSync` vuelve a empezar desde `FLOW_START_DATE`. Si actualizas desde una versión anterior, vuelve a copiar `FlowGmailSync.gs` y quita `newer_than:` de tu `FLOW_QUERY`.
 
 El servidor detecta importe, moneda, comercio, últimos 4 dígitos y si es devolución; ignora códigos de verificación, publicidad y pagos rechazados. Cada mensaje se procesa una sola vez (idempotencia por `messageId`).
 
