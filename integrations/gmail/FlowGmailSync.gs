@@ -37,7 +37,9 @@ const LABEL_NAME = "Flow/importado";
 const DEFAULT_QUERY =
   '-in:spam -in:trash (subject:(compra OR pago OR cargo OR "has pagado" ' +
   'OR transacción OR movimiento OR "apple pay" OR purchase OR payment OR receipt OR recibo ' +
-  'OR "you spent" OR "you paid" OR bizum OR devolución OR refund))';
+  'OR "you spent" OR "you paid" OR bizum OR devolución OR refund ' +
+  // Rate changes of accounts with a yield (Flow › Accounts › yield)
+  'OR tasa OR tasas OR rendimiento OR rendimientos OR intereses OR "interest rate"))';
 
 function props_() {
   const props = PropertiesService.getScriptProperties();

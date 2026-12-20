@@ -180,8 +180,23 @@ Herramientas:
 | `confirm_transactions` | escritura | Marca pendientes como revisadas |
 | `delete_transaction` | escritura | Manda a la papelera (se puede recuperar en la app); en una transferencia, ambos lados |
 | `create_category` | escritura | Nueva categoría con emoji |
+| `set_account_yield` | escritura | Tasa E.A. de una cuenta con rendimiento y palabras de sus correos de tasa |
+| `set_account_balance` | escritura | Cuadra una cuenta con su saldo real (la diferencia como rendimiento o ajuste) |
 
 Los cambios se escriben en `sync_entities` con el mismo formato que la app (`updated_by = 'mcp'`), así que llegan a la web y a los móviles. Las transferencias se pueden crear y borrar, pero se editan en la app. Cada token tiene sus permisos (`ingest_tokens.scopes`): un token de pagos no sirve para MCP ni al revés, y nadie puede ampliar los permisos de un token ya creado. Revócalo en la misma lista cuando quieras.
+
+## Cuentas con rendimiento
+
+Para cuentas que generan intereses (Cajitas de Nu, cuentas de ahorro, Lulo Pro…), edita la cuenta en la web (*Cuentas y categorías*) y activa **Genera rendimientos**:
+
+- **Tasa efectiva anual** (E.A./APY), p. ej. `9,25`. Se guarda con su historial (`yield_rates`).
+- **Correos de cambio de tasa**: palabras que deben aparecer todas, normalmente el dominio del banco y el producto (`nu.com.co, Cajitas`). Cuando el script de Gmail reenvía un correo así («la tasa de tus Cajitas se mantiene en 9,25 % E.A.»), la tasa se actualiza desde la fecha del correo y aparece en *Actividad reciente*. Si el correo menciona varios productos, gana la tasa más cercana al nombre del producto, y las de «hasta X %» se descartan.
+
+Cada día (06:07 UTC, con `pg_cron`) la función `accrue_yields()` calcula el interés del saldo confirmado con capitalización diaria, `saldo × ((1 + tasa)^(1/365) − 1)`, y lo acumula en **un movimiento «Rendimientos» por cuenta y mes** (categoría *Rendimientos*, que se crea sola). Si `pg_cron` no se pudo activar en la migración, actívalo en *Database › Extensions* y vuelve a ejecutar el bloque final de `20261220020000_account_yields.sql`; mientras tanto, la web pone al día los intereses cada vez que la abres.
+
+Como es una estimación, puedes **cuadrar con el saldo real**: *Actualizar saldo* en el diálogo de la cuenta, o pídeselo a Claude («mi Nu tiene 5.230.400»). Si la diferencia es positiva y la cuenta tiene rendimiento, se suma a los rendimientos del mes; si no, se apunta como ajuste de saldo.
+
+Si actualizas desde una versión anterior, vuelve a copiar `FlowGmailSync.gs` (su búsqueda ahora incluye *tasa*, *rendimiento*, *intereses*), o añade esas palabras a tu `FLOW_QUERY`.
 
 ## Reglas de importación (web › Pagos automáticos)
 

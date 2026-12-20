@@ -157,6 +157,56 @@ class S {
       "Ejecuta esto en tu terminal para conectar Claude Code:",
       "Run this in your terminal to connect Claude Code:",
     ),
+    "yield.earns": ("Genera rendimientos", "Earns interest"),
+    "yield.earnsHint": (
+      "Flow suma cada día los intereses en un movimiento «Rendimientos» por mes.",
+      "Flow adds the interest every day, in one “Rendimientos” transaction per month.",
+    ),
+    "yield.rate": ("Tasa efectiva anual", "Effective annual rate"),
+    "yield.invalidRate": (
+      "Escribe la tasa, p. ej. 9,25",
+      "Enter the rate, e.g. 9.25",
+    ),
+    "yield.since": ("Desde el {date} · {source}", "Since {date} · {source}"),
+    "yield.source.manual": ("puesta a mano", "set by hand"),
+    "yield.source.email": ("leída de un correo", "read from an e-mail"),
+    "yield.source.mcp": ("puesta por Claude", "set by Claude"),
+    "yield.source.null": ("", ""),
+    "yield.keywords": ("Correos de cambio de tasa", "Rate-change e-mails"),
+    "yield.keywordsHint": (
+      "Palabras que deben aparecer todas, separadas por comas: el dominio del banco y el nombre del producto. El script de Gmail actualizará la tasa sola.",
+      "Words that must all appear, comma-separated: the bank's domain and the product name. The Gmail script will update the rate by itself.",
+    ),
+    "balance.update": ("Actualizar saldo", "Update balance"),
+    "balance.current": (
+      "Saldo de {account} en Flow: {amount}",
+      "{account}'s balance in Flow: {amount}",
+    ),
+    "balance.real": (
+      "Saldo real (el que muestra tu banco)",
+      "Real balance (as your bank shows it)",
+    ),
+    "balance.invalid": ("Escribe un número", "Enter a number"),
+    "balance.asInterest": (
+      "La diferencia son rendimientos",
+      "The difference is interest",
+    ),
+    "balance.asInterestHint": (
+      "Si no, se apunta como ajuste de saldo.",
+      "Otherwise it's recorded as a balance update.",
+    ),
+    "balance.unchanged": (
+      "El saldo ya cuadraba",
+      "The balance already matched",
+    ),
+    "balance.recorded.interest": (
+      "{amount} sumados a los rendimientos del mes",
+      "{amount} added to this month's interest",
+    ),
+    "balance.recorded.balance_update": (
+      "Ajuste de saldo de {amount}",
+      "Balance update of {amount}",
+    ),
     "endpoints": ("Endpoints", "Endpoints"),
     "copy": ("Copiar", "Copy"),
     "copied": ("Copiado", "Copied"),

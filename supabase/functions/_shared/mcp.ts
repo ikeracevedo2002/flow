@@ -16,6 +16,12 @@ import {
   resolveAccount,
   type TokenScope,
 } from "./ingest.ts";
+import {
+  loadYields,
+  reconcileBalance,
+  saveYield,
+  type YieldInfo,
+} from "./yields.ts";
 
 export const SERVER_INFO = { name: "flow", title: "Flow", version: "1.0.0" };
 export const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -38,6 +44,18 @@ export interface FlowRepo {
   settings(): Promise<IngestSettings>;
   insert(type: string, uuid: string, data: Json): Promise<void>;
   update(type: string, uuid: string, data: Json): Promise<void>;
+  /** Accounts with a yield (interest), with their current rate. */
+  yields(): Promise<YieldInfo[]>;
+  saveYield(
+    accountUuid: string,
+    changes: Omit<Parameters<typeof saveYield>[3], "source">,
+  ): Promise<void>;
+  /** Sets the real balance (see reconcile_account_balance). */
+  reconcile(
+    accountUuid: string,
+    balance: number,
+    asInterest?: boolean,
+  ): Promise<Json>;
 }
 
 export function supabaseRepo(db: SupabaseClient, userId: string): FlowRepo {
@@ -63,6 +81,11 @@ export function supabaseRepo(db: SupabaseClient, userId: string): FlowRepo {
         .eq("uuid", uuid);
       if (error) throw new Error(error.message);
     },
+    yields: () => loadYields(db, userId),
+    saveYield: (accountUuid, changes) =>
+      saveYield(db, userId, accountUuid, { ...changes, source: "mcp" }),
+    reconcile: (accountUuid, balance, asInterest) =>
+      reconcileBalance(db, userId, accountUuid, balance, asInterest),
   };
 }
 
@@ -249,6 +272,17 @@ function emojiIconCode(value: unknown, fallback: string): string {
   }`;
 }
 
+function describeYield(y: YieldInfo | undefined) {
+  if (!y) return null;
+  return {
+    enabled: y.enabled,
+    annual_rate_percent: y.annualRate,
+    since: y.rateSince,
+    rate_source: y.rateSource,
+    email_keywords: y.emailKeywords,
+  };
+}
+
 /** The other side of a transfer, if [tx] is one. */
 function transferPartner(tx: Json): string | undefined {
   try {
@@ -321,7 +355,7 @@ export const TOOLS: Tool[] = [
     name: "list_accounts",
     title: "List accounts",
     description:
-      "The user's accounts with their current balance (pending transactions excluded).",
+      "The user's accounts with their current balance (pending transactions excluded) and, for accounts with a yield, their interest rate (% E.A.).",
     scope: "mcp:read",
     inputSchema: {
       type: "object",
@@ -331,9 +365,10 @@ export const TOOLS: Tool[] = [
     },
     annotations: { readOnlyHint: true },
     async run(repo, args) {
-      const [accounts, transactions] = await Promise.all([
+      const [accounts, transactions, yields] = await Promise.all([
         repo.entities("account"),
         liveTransactions(repo),
+        repo.yields(),
       ]);
       const balance = new Map<string, number>();
       for (const tx of transactions) {
@@ -357,6 +392,7 @@ export const TOOLS: Tool[] = [
             balance: round2(balance.get(a.uuid) ?? 0),
             archived: a.data.archived === true,
             excluded_from_total: a.data.excludeFromTotalBalance === true,
+            yield: describeYield(yields.find((y) => y.accountUuid === a.uuid)),
           })),
       };
     },
@@ -789,6 +825,117 @@ export const TOOLS: Tool[] = [
       }
       return {
         created: { uuid, name, currency, type, balance: round2(balance) },
+      };
+    },
+  },
+  {
+    name: "set_account_yield",
+    title: "Set account yield",
+    description:
+      'Marks an account as interest-bearing (or updates it): its effective annual rate (E.A./APY), from when it applies, and words that identify the bank\'s rate e-mails (all must appear, e.g. ["nu.com.co", "Cajitas"]) so later rate changes are picked up automatically. Flow adds the interest daily, compounded, in one “Rendimientos” transaction per month.',
+    scope: "mcp:write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: accountArg,
+        annual_rate_percent: {
+          type: "number",
+          minimum: 0,
+          maximum: 99,
+          description: "e.g. 9.25 for 9.25 % E.A.",
+        },
+        effective_from: {
+          type: "string",
+          description: "YYYY-MM-DD; default today",
+        },
+        email_keywords: { type: "array", items: { type: "string" } },
+        enabled: {
+          type: "boolean",
+          description: "false stops adding interest",
+        },
+      },
+      required: ["account"],
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: true,
+    },
+    async run(repo, args) {
+      const account = findOrThrow(
+        await repo.entities("account"),
+        args.account,
+        "account",
+      );
+      const existing = (await repo.yields()).find((y) =>
+        y.accountUuid === account.uuid
+      );
+      const rate = args.annual_rate_percent === undefined ||
+          args.annual_rate_percent === null
+        ? undefined
+        : Number(args.annual_rate_percent);
+      if (rate !== undefined && !(rate >= 0 && rate < 100)) {
+        throw new ToolError("annual_rate_percent must be between 0 and 99");
+      }
+      if (!existing && rate === undefined) {
+        throw new ToolError("Give annual_rate_percent for a new yield");
+      }
+      const effectiveFrom = str(args.effective_from);
+      if (effectiveFrom && !/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom)) {
+        throw new ToolError("effective_from must look like 2026-12-01");
+      }
+      await repo.saveYield(account.uuid, {
+        annualRate: rate,
+        effectiveFrom,
+        emailKeywords: Array.isArray(args.email_keywords)
+          ? args.email_keywords.map(String).map((k) => k.trim()).filter(Boolean)
+          : undefined,
+        enabled: typeof args.enabled === "boolean" ? args.enabled : undefined,
+      });
+      const saved = (await repo.yields()).find((y) =>
+        y.accountUuid === account.uuid
+      );
+      return { account: account.data.name, yield: describeYield(saved) };
+    },
+  },
+  {
+    name: "set_account_balance",
+    title: "Set real account balance",
+    description:
+      "Reconciles an account with its real balance (as shown by the bank). On an account with a yield, a positive difference is recorded as interest; otherwise (or with as_interest false) as a balance update.",
+    scope: "mcp:write",
+    inputSchema: {
+      type: "object",
+      properties: {
+        account: accountArg,
+        balance: { type: "number", description: "The real current balance" },
+        as_interest: {
+          type: "boolean",
+          description: "Default: true for accounts with a yield",
+        },
+      },
+      required: ["account", "balance"],
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    async run(repo, args) {
+      const account = findOrThrow(
+        await repo.entities("account"),
+        args.account,
+        "account",
+      );
+      const balance = Number(args.balance);
+      if (!Number.isFinite(balance)) {
+        throw new ToolError("balance must be a number");
+      }
+      const result = await repo.reconcile(
+        account.uuid,
+        balance,
+        typeof args.as_interest === "boolean" ? args.as_interest : undefined,
+      );
+      return {
+        account: account.data.name,
+        currency: account.data.currency,
+        ...result,
       };
     },
   },

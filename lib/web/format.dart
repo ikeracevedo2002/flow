@@ -32,3 +32,37 @@ Future<void> initWebLocale() async {
   Intl.defaultLocale = locale;
   await initializeDateFormatting(locale);
 }
+
+/// Reads a number as people type it: "1.234,56", "1,234.56", "5.230.400",
+/// "9,25" or "9.25". A single separator followed by exactly three digits is
+/// taken as thousands ("5.230" is five thousand).
+double? parseUserNumber(String input) {
+  String raw = input.trim().replaceAll(RegExp(r"[\s'%]"), "");
+  final bool negative = raw.startsWith("-");
+  raw = raw.replaceFirst(RegExp(r"^[-+]"), "");
+  if (!RegExp(r"^[\d.,]+$").hasMatch(raw)) return null;
+
+  final int lastDot = raw.lastIndexOf(".");
+  final int lastComma = raw.lastIndexOf(",");
+  String normalized;
+  if (lastDot != -1 && lastComma != -1) {
+    final String decimal = lastDot > lastComma ? "." : ",";
+    final String thousands = decimal == "." ? "," : ".";
+    normalized = raw.replaceAll(thousands, "").replaceAll(decimal, ".");
+  } else {
+    final String separator = lastDot != -1 ? "." : ",";
+    final int count = separator.allMatches(raw).length;
+    final bool thousands =
+        count > 1 ||
+        (count == 1 && raw.length - raw.indexOf(separator) - 1 == 3);
+    normalized = thousands
+        ? raw.replaceAll(separator, "")
+        : raw.replaceAll(separator, ".");
+  }
+  final double? value = double.tryParse(normalized);
+  return value == null ? null : (negative ? -value : value);
+}
+
+/// 9.25 → "9,25" (Spanish) or "9.25".
+String formatRate(double rate) =>
+    NumberFormat("#,##0.###", Intl.defaultLocale).format(rate);

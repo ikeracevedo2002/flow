@@ -138,6 +138,7 @@ class CloudStore extends ChangeNotifier {
     await refresh();
     loading = false;
     notifyListeners();
+    unawaited(_startYields());
 
     _channel = client
         .channel("flow-web-sync")
@@ -361,6 +362,110 @@ class CloudStore extends ChangeNotifier {
     return id;
   }
 
+  // ---- Accounts with a yield ---------------------------------------------
+
+  /// Interest settings of accounts with a yield, by account uuid.
+  final Map<String, AccountYield> yields = {};
+
+  /// Catches up interest the daily job hasn't added yet, then loads yields.
+  Future<void> _startYields() async {
+    try {
+      await client.rpc("accrue_my_yields");
+      await loadYields();
+    } on PostgrestException catch (error) {
+      // Database without the yields migration: the feature stays hidden
+      debugPrint("Yields unavailable: ${error.message}");
+    }
+  }
+
+  Future<void> loadYields() async {
+    final String today = DateTime.now().toIso8601String().substring(0, 10);
+    final List<dynamic> results = await Future.wait([
+      client
+          .from("account_yields")
+          .select("account_uuid, enabled, email_keywords"),
+      client
+          .from("yield_rates")
+          .select("account_uuid, annual_rate, effective_from, source")
+          .lte("effective_from", today)
+          .order("effective_from", ascending: false),
+    ]);
+    final List<Map<String, dynamic>> rates = (results[1] as List)
+        .cast<Map<String, dynamic>>();
+    yields
+      ..clear()
+      ..addEntries([
+        for (final Map<String, dynamic> row
+            in (results[0] as List).cast<Map<String, dynamic>>())
+          MapEntry(
+            row["account_uuid"] as String,
+            AccountYield.fromRows(
+              row,
+              rates.where((r) => r["account_uuid"] == row["account_uuid"]),
+            ),
+          ),
+      ]);
+    notifyListeners();
+  }
+
+  /// Turns an account's yield on or off, or changes its rate (from today)
+  /// or the words that identify the bank's rate e-mails.
+  Future<void> saveYield(
+    String accountUuid, {
+    required bool enabled,
+    double? annualRate,
+    List<String> emailKeywords = const [],
+  }) async {
+    final AccountYield? existing = yields[accountUuid];
+    if (existing == null) {
+      if (!enabled) return;
+      await client.from("account_yields").insert({
+        "account_uuid": accountUuid,
+        "enabled": true,
+        "email_keywords": emailKeywords,
+      });
+    } else {
+      await client
+          .from("account_yields")
+          .update({
+            "enabled": enabled,
+            "email_keywords": emailKeywords,
+            "updated_at": DateTime.now().toUtc().toIso8601String(),
+          })
+          .eq("account_uuid", accountUuid);
+    }
+    if (enabled && annualRate != null && annualRate != existing?.annualRate) {
+      await client.from("yield_rates").upsert({
+        "user_id": client.auth.currentUser!.id,
+        "account_uuid": accountUuid,
+        "annual_rate": annualRate,
+        "effective_from": DateTime.now().toIso8601String().substring(0, 10),
+        "source": "manual",
+      }, onConflict: "user_id,account_uuid,effective_from");
+    }
+    await loadYields();
+  }
+
+  /// Makes [accountUuid]'s balance [balance]; the difference is recorded as
+  /// interest on accounts with a yield (unless [asInterest] is false), else
+  /// as a balance update. Returns what the server did.
+  Future<Map<String, dynamic>> setAccountBalance(
+    String accountUuid,
+    double balance, {
+    bool? asInterest,
+  }) async {
+    final dynamic result = await client.rpc(
+      "set_account_balance",
+      params: {
+        "account_uuid": accountUuid,
+        "balance": balance,
+        "as_interest": asInterest,
+      },
+    );
+    await refresh();
+    return Map<String, dynamic>.from(result as Map);
+  }
+
   /// Loads rows without a server, for previews and tests.
   @visibleForTesting
   void debugLoad(Iterable<CloudRow> rows) {
@@ -508,3 +613,47 @@ enum TokenKind {
 String claudeMcpCommand(String cloudUrl, String token) =>
     "claude mcp add --transport http flow $cloudUrl/functions/v1/mcp "
     '--header "Authorization: Bearer $token"';
+
+/// An account that earns interest: Flow adds it daily (see the
+/// account_yields migration).
+class AccountYield {
+  final String accountUuid;
+  final bool enabled;
+
+  /// All must appear in an e-mail for it to update this account's rate.
+  final List<String> emailKeywords;
+
+  /// Percent, effective annual; null before the first rate.
+  final double? annualRate;
+  final DateTime? rateSince;
+
+  /// manual, email or mcp
+  final String? rateSource;
+
+  const AccountYield({
+    required this.accountUuid,
+    this.enabled = true,
+    this.emailKeywords = const [],
+    this.annualRate,
+    this.rateSince,
+    this.rateSource,
+  });
+
+  /// [rates] newest first.
+  factory AccountYield.fromRows(
+    Map<String, dynamic> settings,
+    Iterable<Map<String, dynamic>> rates,
+  ) {
+    final Map<String, dynamic>? current = rates.firstOrNull;
+    return AccountYield(
+      accountUuid: settings["account_uuid"] as String,
+      enabled: settings["enabled"] != false,
+      emailKeywords: [
+        ...?(settings["email_keywords"] as List?)?.cast<String>(),
+      ],
+      annualRate: (current?["annual_rate"] as num?)?.toDouble(),
+      rateSince: DateTime.tryParse(current?["effective_from"] as String? ?? ""),
+      rateSource: current?["source"] as String?,
+    );
+  }
+}

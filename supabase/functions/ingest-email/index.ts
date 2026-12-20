@@ -27,6 +27,7 @@ import {
   type LlmImage,
   readImages,
 } from "../_shared/llm_extract.ts";
+import { ingestRateEmail } from "../_shared/yields.ts";
 
 const MIN_CONFIDENCE = 0.7;
 
@@ -56,6 +57,16 @@ Deno.serve(async (req) => {
   const externalId = email.messageId;
   if (await isAlreadyProcessed(db, userId, "email", externalId)) {
     return jsonResponse({ status: "duplicate", summary: "Already processed" });
+  }
+
+  // Rate announcements for accounts with a yield ("tu tasa es 9,25% E.A.")
+  try {
+    const rateSummary = await ingestRateEmail(db, userId, email);
+    if (rateSummary) {
+      return jsonResponse({ status: "imported", summary: rateSummary });
+    }
+  } catch (e) {
+    console.error("Rate e-mail check failed, reading it as a payment", e);
   }
 
   const input = {

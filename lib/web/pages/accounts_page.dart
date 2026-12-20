@@ -134,6 +134,7 @@ class _AccountsPanel extends StatelessWidget {
                         if (account.flag("archived")) S.get("archived"),
                         if (account.flag("excludeFromTotalBalance"))
                           S.get("excludedFromTotal"),
+                        ?_yieldLabel(store.yields[account.uuid]),
                       ].join(" · "),
                     ),
                     trailing: Text(
@@ -490,14 +491,26 @@ class _AccountDialogState extends State<_AccountDialog> {
   late bool _excluded =
       widget.existing?.flag("excludeFromTotalBalance") ?? false;
   late bool _archived = widget.existing?.flag("archived") ?? false;
+  late final AccountYield? _yield = widget.store.yields[widget.existing?.uuid];
+  late bool _earns = _yield?.enabled ?? false;
+  late final TextEditingController _rate = TextEditingController(
+    text: _yield?.annualRate == null ? "" : formatRate(_yield!.annualRate!),
+  );
+  late final TextEditingController _keywords = TextEditingController(
+    text: _yield?.emailKeywords.join(", ") ?? "",
+  );
   String? _error;
   bool _busy = false;
 
   @override
   void dispose() {
     _name.dispose();
+    _rate.dispose();
+    _keywords.dispose();
     super.dispose();
   }
+
+  double? get _parsedRate => parseUserNumber(_rate.text);
 
   Future<void> _save() async {
     final String name = _name.text.trim();
@@ -512,6 +525,9 @@ class _AccountDialogState extends State<_AccountDialog> {
         ? S.get("nameTaken")
         : !RegExp(r"^[A-Z]{3}$").hasMatch(_currency)
         ? S.get("invalidCurrency")
+        : _earns &&
+              !(_parsedRate != null && _parsedRate! >= 0 && _parsedRate! < 100)
+        ? S.get("yield.invalidRate")
         : null;
     if (problem != null) {
       setState(() => _error = problem);
@@ -520,7 +536,7 @@ class _AccountDialogState extends State<_AccountDialog> {
     setState(() => _busy = true);
     final NavigatorState navigator = Navigator.of(context);
     await _guard(context, () async {
-      await widget.store.saveAccount(
+      final String uuid = await widget.store.saveAccount(
         uuid: widget.existing?.uuid,
         name: name,
         currency: _currency,
@@ -529,6 +545,17 @@ class _AccountDialogState extends State<_AccountDialog> {
         excludeFromTotalBalance: _excluded,
         archived: _archived,
       );
+      if (_earns || _yield != null) {
+        await widget.store.saveYield(
+          uuid,
+          enabled: _earns,
+          annualRate: _parsedRate,
+          emailKeywords: [
+            for (final String word in _keywords.text.split(","))
+              if (word.trim().isNotEmpty) word.trim(),
+          ],
+        );
+      }
       navigator.pop();
     });
     if (mounted) setState(() => _busy = false);
@@ -607,6 +634,46 @@ class _AccountDialogState extends State<_AccountDialog> {
                 onChanged: (value) => setState(() => _excluded = value),
                 title: Text(S.get("excludeFromTotal")),
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _earns,
+                onChanged: (value) => setState(() => _earns = value),
+                title: Text(S.get("yield.earns")),
+                subtitle: Text(S.get("yield.earnsHint")),
+              ),
+              if (_earns) ...[
+                TextField(
+                  controller: _rate,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: S.get("yield.rate"),
+                    suffixText: "% E.A.",
+                    helperText: _yield?.rateSince == null
+                        ? null
+                        : S
+                              .get("yield.since")
+                              .replaceAll(
+                                "{date}",
+                                formatShortDate(_yield!.rateSince!),
+                              )
+                              .replaceAll(
+                                "{source}",
+                                S.get("yield.source.${_yield.rateSource}"),
+                              ),
+                  ),
+                ),
+                TextField(
+                  controller: _keywords,
+                  decoration: InputDecoration(
+                    labelText: S.get("yield.keywords"),
+                    hintText: "nu.com.co, Cajitas",
+                    helperText: S.get("yield.keywordsHint"),
+                    helperMaxLines: 3,
+                  ),
+                ),
+              ],
               if (widget.existing != null)
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
@@ -625,12 +692,165 @@ class _AccountDialogState extends State<_AccountDialog> {
         ),
       ),
       actions: [
+        if (widget.existing != null)
+          TextButton.icon(
+            onPressed: _busy
+                ? null
+                : () => showBalanceDialog(
+                    context,
+                    widget.store,
+                    widget.existing!,
+                  ),
+            icon: const Icon(Icons.account_balance_wallet_outlined),
+            label: Text(S.get("balance.update")),
+          ),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: Text(S.get("cancel")),
         ),
         FilledButton(
           onPressed: _busy ? null : _save,
+          child: Text(S.get("save")),
+        ),
+      ],
+    );
+  }
+}
+
+String? _yieldLabel(AccountYield? accountYield) =>
+    accountYield == null ||
+        !accountYield.enabled ||
+        accountYield.annualRate == null
+    ? null
+    : "${formatRate(accountYield.annualRate!)} % E.A.";
+
+/// Asks for an account's real balance and records the difference.
+Future<void> showBalanceDialog(
+  BuildContext context,
+  CloudStore store,
+  CloudRow account,
+) => showDialog<void>(
+  context: context,
+  builder: (context) => _BalanceDialog(store: store, account: account),
+);
+
+class _BalanceDialog extends StatefulWidget {
+  final CloudStore store;
+  final CloudRow account;
+
+  const _BalanceDialog({required this.store, required this.account});
+
+  @override
+  State<_BalanceDialog> createState() => _BalanceDialogState();
+}
+
+class _BalanceDialogState extends State<_BalanceDialog> {
+  late final TextEditingController _balance = TextEditingController();
+  late final bool _hasYield =
+      widget.store.yields[widget.account.uuid]?.enabled ?? false;
+  late bool _asInterest = _hasYield;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _balance.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final double? balance = parseUserNumber(_balance.text);
+    if (balance == null) {
+      setState(() => _error = S.get("balance.invalid"));
+      return;
+    }
+    setState(() => _busy = true);
+    final NavigatorState navigator = Navigator.of(context);
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    final String currency = widget.account.str("currency") ?? "";
+    await _guard(context, () async {
+      final Map<String, dynamic> result = await widget.store.setAccountBalance(
+        widget.account.uuid,
+        balance,
+        asInterest: _hasYield ? _asInterest : null,
+      );
+      final double difference = (result["difference"] as num).toDouble();
+      navigator.pop();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            difference == 0
+                ? S.get("balance.unchanged")
+                : S
+                      .get("balance.recorded.${result["recorded_as"]}")
+                      .replaceAll(
+                        "{amount}",
+                        formatMoney(difference, currency),
+                      ),
+          ),
+        ),
+      );
+    });
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String currency = widget.account.str("currency") ?? "";
+    return AlertDialog(
+      title: Text(S.get("balance.update")),
+      content: SizedBox(
+        width: 380.0,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 12.0,
+          children: [
+            Text(
+              S
+                  .get("balance.current")
+                  .replaceAll("{account}", widget.account.str("name") ?? "")
+                  .replaceAll(
+                    "{amount}",
+                    formatMoney(
+                      widget.store.balanceOf(widget.account.uuid),
+                      currency,
+                    ),
+                  ),
+            ),
+            TextField(
+              controller: _balance,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+                signed: true,
+              ),
+              decoration: InputDecoration(
+                labelText: S.get("balance.real"),
+                suffixText: currency,
+                errorText: _error,
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+            if (_hasYield)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _asInterest,
+                onChanged: (value) =>
+                    setState(() => _asInterest = value ?? true),
+                title: Text(S.get("balance.asInterest")),
+                subtitle: Text(S.get("balance.asInterestHint")),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(S.get("cancel")),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
           child: Text(S.get("save")),
         ),
       ],

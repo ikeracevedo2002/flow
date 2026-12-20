@@ -4,6 +4,7 @@ import { assert, assertEquals, assertMatch } from "jsr:@std/assert@1";
 
 import type { EntityRow, Json, TokenScope } from "./ingest.ts";
 import { type FlowRepo, handleRpc, TOOLS } from "./mcp.ts";
+import type { YieldInfo } from "./yields.ts";
 
 const NOW = new Date("2026-12-20T10:00:00Z");
 
@@ -14,6 +15,8 @@ function memoryRepo(seed: Record<string, EntityRow[]>) {
     transaction: [],
     ...structuredClone(seed),
   };
+  const yields: YieldInfo[] = [];
+  const reconciled: unknown[][] = [];
   const repo: FlowRepo = {
     entities: (type) => Promise.resolve(structuredClone(tables[type])),
     settings: () =>
@@ -34,8 +37,35 @@ function memoryRepo(seed: Record<string, EntityRow[]>) {
       row.data = data;
       return Promise.resolve();
     },
+    yields: () => Promise.resolve(structuredClone(yields)),
+    saveYield(accountUuid, changes) {
+      let y = yields.find((y) => y.accountUuid === accountUuid);
+      if (!y) {
+        y = {
+          accountUuid,
+          enabled: true,
+          emailKeywords: [],
+          annualRate: null,
+          rateSince: null,
+          rateSource: null,
+        };
+        yields.push(y);
+      }
+      if (changes.emailKeywords) y.emailKeywords = changes.emailKeywords;
+      if (changes.enabled !== undefined) y.enabled = changes.enabled;
+      if (changes.annualRate !== undefined) {
+        y.annualRate = changes.annualRate;
+        y.rateSince = changes.effectiveFrom ?? "2026-12-20";
+        y.rateSource = "mcp";
+      }
+      return Promise.resolve();
+    },
+    reconcile(accountUuid, balance, asInterest) {
+      reconciled.push([accountUuid, balance, asInterest]);
+      return Promise.resolve({ difference: 10, recorded_as: "interest" });
+    },
   };
-  return { repo, tables };
+  return { repo, tables, reconciled };
 }
 
 const tx = (uuid: string, data: Json): EntityRow => ({
@@ -494,4 +524,48 @@ Deno.test("create_account with an opening balance", async () => {
   assertEquals(empty.tables.account[0].data.currency, "MXN");
   assertEquals(empty.tables.account[0].data.iconCode, "CharacterFlowIcon:💵");
   assertEquals(empty.tables.transaction.length, 0);
+});
+
+Deno.test("set_account_yield and set_account_balance", async () => {
+  const { repo, reconciled } = memoryRepo(seed());
+  const missingRate = await call(repo, "set_account_yield", {
+    account: "BBVA",
+  });
+  assert(missingRate.isError);
+
+  const saved = await call(repo, "set_account_yield", {
+    account: "bbva",
+    annual_rate_percent: 9.25,
+    email_keywords: [" nu.com.co ", "Cajitas", ""],
+  });
+  assert(!saved.isError, saved.content[0].text);
+  assertEquals(
+    (saved.structuredContent.yield as Json).annual_rate_percent,
+    9.25,
+  );
+  assertEquals(
+    (saved.structuredContent.yield as Json).email_keywords,
+    ["nu.com.co", "Cajitas"],
+  );
+
+  // Updating only the keywords keeps the rate
+  await call(repo, "set_account_yield", { account: "BBVA", enabled: false });
+  const listed = await call(repo, "list_accounts");
+  const [bbva, revolut] = listed.structuredContent.accounts as Json[];
+  assertEquals((bbva.yield as Json).annual_rate_percent, 9.25);
+  assertEquals((bbva.yield as Json).enabled, false);
+  assertEquals(revolut.yield, null);
+
+  const badRate = await call(repo, "set_account_yield", {
+    account: "BBVA",
+    annual_rate_percent: 120,
+  });
+  assert(badRate.isError);
+
+  const balance = await call(repo, "set_account_balance", {
+    account: "Revolut",
+    balance: 1234.5,
+  });
+  assertEquals(balance.structuredContent.recorded_as, "interest");
+  assertEquals(reconciled, [["acc-2", 1234.5, undefined]]);
 });
