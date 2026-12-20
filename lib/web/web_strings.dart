@@ -6,6 +6,8 @@ class S {
   static final bool _es =
       PlatformDispatcher.instance.locale.languageCode == "es";
 
+  static bool get isSpanish => _es;
+
   static String get(String key) =>
       (_es ? _strings[key]?.$1 : _strings[key]?.$2) ?? key;
 
@@ -67,8 +69,8 @@ class S {
       "Changed on another device. Data reloaded, please try again.",
     ),
     "noAccounts": (
-      "Aún no hay datos. Abre Flow en tu móvil y conecta Flow Cloud en Ajustes para subir tus cuentas.",
-      "No data yet. Open Flow on your phone and connect Flow Cloud in Preferences to upload your accounts.",
+      "Aún no hay cuentas. Créalas en Cuentas y categorías, o conecta Flow Cloud en la app del móvil.",
+      "No accounts yet. Create them in Accounts & categories, or connect Flow Cloud in the phone app.",
     ),
     "noTransactions": ("No hay transacciones", "No transactions"),
     "transferReadOnly": (
@@ -282,8 +284,8 @@ class S {
     "shortcut.scan": ("Escanear ticket", "Scan receipt"),
     "shortcut.search": ("Buscar", "Search"),
     "shortcut.navigate": (
-      "Ir a Resumen / Transacciones / Automático",
-      "Go to Overview / Transactions / Automation",
+      "Ir a Resumen / Transacciones / Cuentas / Automático",
+      "Go to Overview / Transactions / Accounts / Automation",
     ),
     "shortcut.save": ("Guardar formulario", "Save form"),
     "shortcut.close": ("Cerrar panel o diálogo", "Close panel or dialog"),
@@ -291,5 +293,61 @@ class S {
     "greeting.morning": ("Buenos días", "Good morning"),
     "greeting.afternoon": ("Buenas tardes", "Good afternoon"),
     "greeting.evening": ("Buenas noches", "Good evening"),
+    "accountsAndCategories": ("Cuentas y categorías", "Accounts & categories"),
+    "accountsHint": (
+      "Se sincronizan con la app de Flow",
+      "Synced with the Flow app",
+    ),
+    "categories": ("Categorías", "Categories"),
+    "categoriesHint": (
+      "Para clasificar gastos e ingresos",
+      "To sort spending and income",
+    ),
+    "newAccount": ("Nueva cuenta", "New account"),
+    "editAccount": ("Editar cuenta", "Edit account"),
+    "newCategory": ("Nueva categoría", "New category"),
+    "editCategory": ("Editar categoría", "Edit category"),
+    "noAccountsYet": ("Aún no hay cuentas", "No accounts yet"),
+    "noCategoriesYet": ("Aún no hay categorías", "No categories yet"),
+    "addSuggestedCategories": (
+      "Añadir las {count} categorías sugeridas",
+      "Add the {count} suggested categories",
+    ),
+    "name": ("Nombre", "Name"),
+    "currency": ("Moneda", "Currency"),
+    "currencyLocked": (
+      "Tiene transacciones: no se puede cambiar",
+      "It has transactions: can't be changed",
+    ),
+    "type": ("Tipo", "Type"),
+    "icon": ("Icono", "Icon"),
+    "emoji": ("O un emoji", "Or an emoji"),
+    "excludeFromTotal": (
+      "Excluir del patrimonio total",
+      "Exclude from total balance",
+    ),
+    "excludedFromTotal": ("fuera del total", "not in total"),
+    "archive": ("Archivada", "Archived"),
+    "archiveHint": (
+      "Se oculta al elegir cuenta, pero conserva su historial",
+      "Hidden when picking an account, history is kept",
+    ),
+    "archived": ("archivada", "archived"),
+    "nameRequired": ("Escribe un nombre", "Enter a name"),
+    "nameTaken": ("Ya existe una con ese nombre", "That name is already used"),
+    "invalidCurrency": (
+      "Usa un código de 3 letras, p. ej. EUR",
+      "Use a 3-letter code, e.g. EUR",
+    ),
+    "setup.title": (
+      "Empieza creando tus cuentas",
+      "Start by creating your accounts",
+    ),
+    "setup.subtitle": (
+      "Las sugeridas son las mismas que ofrece la app, así no se duplican al conectarla.",
+      "The suggestions match the app's, so nothing is duplicated when you connect it.",
+    ),
+    "setup.create": ("Crear", "Create"),
+    "setup.manual": ("Crear una cuenta a mano", "Create an account manually"),
   };
 }

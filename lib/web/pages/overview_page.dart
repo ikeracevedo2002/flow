@@ -1,5 +1,6 @@
 import "package:flow/web/cloud_store.dart";
 import "package:flow/web/format.dart";
+import "package:flow/web/pages/accounts_page.dart";
 import "package:flow/web/pages/transactions_page.dart";
 import "package:flow/web/web_strings.dart";
 import "package:flow/web/web_theme.dart";
@@ -21,11 +22,9 @@ class OverviewPage extends StatelessWidget {
     final List<CloudRow> accounts = store.activeAccounts;
 
     if (accounts.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32.0),
-          child: Text(S.get("noAccounts"), textAlign: TextAlign.center),
-        ),
+      return ListView(
+        padding: const EdgeInsets.all(16.0),
+        children: [QuickSetupCard(store: store)],
       );
     }
 

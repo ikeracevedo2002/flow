@@ -4,6 +4,7 @@ import "package:fl_chart/fl_chart.dart";
 import "package:flow/web/analytics.dart";
 import "package:flow/web/cloud_store.dart";
 import "package:flow/web/format.dart";
+import "package:flow/web/pages/accounts_page.dart";
 import "package:flow/web/web_strings.dart";
 import "package:flow/web/web_theme.dart";
 import "package:flow/web/widgets/entity_avatar.dart";
@@ -34,7 +35,16 @@ class DesktopOverview extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (store.activeAccounts.isEmpty) {
-      return _EmptyState(message: S.get("noAccounts"));
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720.0),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(32.0, 0.0, 32.0, 32.0),
+            children: [QuickSetupCard(store: store)],
+          ),
+        ),
+      );
     }
 
     final DateTime now = DateTime.now();
@@ -107,31 +117,6 @@ class DesktopOverview extends StatelessWidget {
       },
     );
   }
-}
-
-class _EmptyState extends StatelessWidget {
-  final String message;
-
-  const _EmptyState({required this.message});
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420.0),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 16.0,
-        children: [
-          Icon(
-            Icons.account_balance_wallet_outlined,
-            size: 56.0,
-            color: mutedColor(context),
-          ),
-          Text(message, textAlign: TextAlign.center),
-        ],
-      ),
-    ),
-  );
 }
 
 class _KpiRow extends StatelessWidget {

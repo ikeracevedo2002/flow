@@ -250,6 +250,117 @@ class CloudStore extends ChangeNotifier {
         uuid: update({...tx.data}),
   });
 
+  /// The account or category of [type] already called [name] (the app
+  /// requires unique names), ignoring [exceptUuid].
+  CloudRow? withName(String type, String name, {String? exceptUuid}) {
+    final String wanted = name.trim().toLowerCase();
+    for (final CloudRow row in _ofType(type)) {
+      if (row.uuid != exceptUuid &&
+          (row.str("name") ?? "").trim().toLowerCase() == wanted) {
+        return row;
+      }
+    }
+    return null;
+  }
+
+  /// Whether any (non-deleted) transaction uses the account.
+  bool accountHasTransactions(String accountUuid) => _ofType(
+    "transaction",
+  ).any((tx) => tx.accountUuid == accountUuid && !tx.isTransactionDeleted);
+
+  /// JSON of an account exactly as the app's `Account.toJson` writes it.
+  Map<String, dynamic> accountJson({
+    required String uuid,
+    required String name,
+    required String currency,
+    required String iconCode,
+    String type = "debit",
+    bool excludeFromTotalBalance = false,
+    bool archived = false,
+    int? sortOrder,
+  }) {
+    final CloudRow? existing = row("account", uuid);
+    return {
+      "createdDate": DateTime.now().toUtc().toIso8601String(),
+      "creditLimit": null,
+      "colorSchemeName": null,
+      ...?existing?.data,
+      "uuid": uuid,
+      "name": name.trim(),
+      "currency": currency,
+      "type": type,
+      "iconCode": iconCode,
+      "excludeFromTotalBalance": excludeFromTotalBalance,
+      "archived": archived,
+      "sortOrder":
+          sortOrder ??
+          existing?.data["sortOrder"] ??
+          accounts.fold<int>(
+                -1,
+                (max, a) => a.num_("sortOrder").toInt() > max
+                    ? a.num_("sortOrder").toInt()
+                    : max,
+              ) +
+              1,
+    };
+  }
+
+  /// JSON of a category exactly as the app's `Category.toJson` writes it.
+  Map<String, dynamic> categoryJson({
+    required String uuid,
+    required String name,
+    required String iconCode,
+  }) => {
+    "createdDate": DateTime.now().toUtc().toIso8601String(),
+    "colorSchemeName": null,
+    ...?row("category", uuid)?.data,
+    "uuid": uuid,
+    "name": name.trim(),
+    "iconCode": iconCode,
+  };
+
+  /// Creates or updates an account; returns its uuid.
+  Future<String> saveAccount({
+    String? uuid,
+    required String name,
+    required String currency,
+    required String iconCode,
+    String type = "debit",
+    bool excludeFromTotalBalance = false,
+    bool archived = false,
+  }) async {
+    final String id = uuid ?? const Uuid().v4();
+    await save(
+      "account",
+      id,
+      accountJson(
+        uuid: id,
+        name: name,
+        currency: currency,
+        iconCode: iconCode,
+        type: type,
+        excludeFromTotalBalance: excludeFromTotalBalance,
+        archived: archived,
+      ),
+    );
+    return id;
+  }
+
+  /// Creates or updates a category; returns its uuid.
+  Future<String> saveCategory({
+    String? uuid,
+    required String name,
+    required String iconCode,
+  }) async {
+    final String id = uuid ?? const Uuid().v4();
+    await save(
+      "category",
+      id,
+      categoryJson(uuid: id, name: name, iconCode: iconCode),
+    );
+    return id;
+  }
+
   /// Loads rows without a server, for previews and tests.
   @visibleForTesting
   void debugLoad(Iterable<CloudRow> rows) {

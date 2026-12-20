@@ -3,6 +3,7 @@ import "package:flow/web/analytics.dart";
 import "package:flow/web/cloud_store.dart";
 import "package:flow/web/desktop/desktop_overview.dart";
 import "package:flow/web/desktop/desktop_transactions.dart";
+import "package:flow/web/pages/accounts_page.dart";
 import "package:flow/web/pages/automation_page.dart";
 import "package:flow/web/pages/transaction_dialog.dart";
 import "package:flow/web/web_strings.dart";
@@ -14,7 +15,7 @@ import "package:flutter/services.dart";
 import "package:intl/intl.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
 
-enum DesktopPage { overview, transactions, automation }
+enum DesktopPage { overview, transactions, accounts, automation }
 
 /// The web app on wide screens: a sidebar, roomy pages and keyboard
 /// shortcuts. Narrow windows keep the phone layout.
@@ -98,7 +99,8 @@ class _DesktopShellState extends State<DesktopShell> {
       "/" => _focusSearch,
       "1" => () => _go(DesktopPage.overview),
       "2" => () => _go(DesktopPage.transactions),
-      "3" => () => _go(DesktopPage.automation),
+      "3" => () => _go(DesktopPage.accounts),
+      "4" => () => _go(DesktopPage.automation),
       _ => switch (event.logicalKey) {
         LogicalKeyboardKey.keyN => _newTransaction,
         LogicalKeyboardKey.keyR => _scanReceipt,
@@ -125,7 +127,7 @@ class _DesktopShellState extends State<DesktopShell> {
                 (["N"], S.get("shortcut.new")),
                 (["R"], S.get("shortcut.scan")),
                 (["/"], S.get("shortcut.search")),
-                (["1", "2", "3"], S.get("shortcut.navigate")),
+                (["1", "2", "3", "4"], S.get("shortcut.navigate")),
                 (["Ctrl", "Enter"], S.get("shortcut.save")),
                 (["Esc"], S.get("shortcut.close")),
                 (["?"], S.get("shortcut.help")),
@@ -229,6 +231,7 @@ class _DesktopShellState extends State<DesktopShell> {
       store: _store,
       controller: _transactions,
     ),
+    DesktopPage.accounts => AccountsPage(store: _store),
     DesktopPage.automation => Align(
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
@@ -265,6 +268,7 @@ class _Header extends StatelessWidget {
         toBeginningOfSentenceCase(DateFormat.yMMMMEEEEd().format(now)),
       ),
       DesktopPage.transactions => (S.get("transactions"), null),
+      DesktopPage.accounts => (S.get("accountsAndCategories"), null),
       DesktopPage.automation => (S.get("automation"), null),
     };
 
@@ -375,6 +379,12 @@ class _Sidebar extends StatelessWidget {
                   Icons.receipt_long_rounded,
                   S.get("transactions"),
                   pending,
+                ),
+                (
+                  DesktopPage.accounts,
+                  Icons.account_balance_wallet_rounded,
+                  S.get("accountsAndCategories"),
+                  0,
                 ),
                 (
                   DesktopPage.automation,

@@ -3,6 +3,7 @@ import "dart:async";
 import "package:flow/services/cloud/receipt_scanner.dart";
 import "package:flow/web/cloud_store.dart";
 import "package:flow/web/desktop/desktop_shell.dart";
+import "package:flow/web/pages/accounts_page.dart";
 import "package:flow/web/pages/automation_page.dart";
 import "package:flow/web/pages/overview_page.dart";
 import "package:flow/web/pages/transaction_dialog.dart";
@@ -54,6 +55,7 @@ class _HomeShellState extends State<HomeShell> {
     final List<(IconData, String)> destinations = [
       (Icons.dashboard_rounded, S.get("overview")),
       (Icons.receipt_long_rounded, S.get("transactions")),
+      (Icons.account_balance_wallet_rounded, S.get("accounts")),
       (Icons.bolt_rounded, S.get("automation")),
     ];
 
@@ -70,12 +72,13 @@ class _HomeShellState extends State<HomeShell> {
             store: _store,
             initiallyOnlyPending: _onlyPending,
           ),
+          2 => AccountsPage(store: _store),
           _ => AutomationPage(store: _store),
         };
       },
     );
 
-    final Widget? fab = _index == 2
+    final Widget? fab = _index >= 2
         ? null
         : Column(
             mainAxisSize: MainAxisSize.min,
