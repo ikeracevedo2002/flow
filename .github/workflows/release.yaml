@@ -1,0 +1,231 @@
+# Publishes a GitHub Release with the three downloads and a changelog:
+#
+#   Flow-<version>-windows.exe        desktop app (Rust, desktop/)
+#   Flow-<version>-android.apk        Android app
+#   Flow-<version>-ios-unsigned.ipa   iPhone app, unsigned (sign it yourself)
+#
+# Two ways to start it (billed to your personal account; free for public
+# repositories):
+#   - push a tag:  git tag flow-v0.2.0 && git push origin flow-v0.2.0
+#     (works from any branch: tag runs don't need the workflow on the
+#     default branch, unlike the "Run workflow" button);
+#   - Actions › Release › Run workflow, which creates the tag itself.
+# The notes come from tool/release_notes.sh: the commits since the previous
+# flow-v* release, grouped by platform.
+#
+# Repository settings it reads (Settings › Secrets and variables › Actions):
+#   vars.FLOW_CLOUD_URL, vars.FLOW_CLOUD_ANON_KEY  baked into the apps, as in
+#       the web and iOS workflows (the anon key is public by design).
+#   Optional, to sign Android with your own key so updates install on top:
+#   secrets.ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD,
+#   ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD. Without them the APK is signed
+#   with a throwaway debug key: it installs, but each new release has to
+#   replace the app (uninstall first) instead of updating it.
+name: Release
+on:
+  push:
+    tags: ["flow-v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version, e.g. 0.1.0 (tag: flow-v0.1.0)"
+        required: true
+        type: string
+      prerelease:
+        description: "Mark as pre-release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  # From the input, or from the pushed tag (flow-v0.2.0 → 0.2.0).
+  VERSION: ${{ inputs.version || github.ref_name }}
+  TAG: ${{ inputs.version && format('flow-v{0}', inputs.version) || github.ref_name }}
+  FLOW_CLOUD_URL: ${{ vars.FLOW_CLOUD_URL }}
+  FLOW_CLOUD_ANON_KEY: ${{ vars.FLOW_CLOUD_ANON_KEY || secrets.FLOW_CLOUD_ANON_KEY }}
+
+jobs:
+  check:
+    name: Check version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Version without the flow-v prefix
+        shell: bash
+        run: echo "VERSION=${VERSION#flow-v}" >> "$GITHUB_ENV"
+      - name: Version must be new and look like 1.2.3
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::'$VERSION' is not a version like 0.1.0"; exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" != "push" ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "::error::$TAG already exists"; exit 1
+          fi
+      - name: Changelog
+        run: |
+          tool/release_notes.sh "$TAG" > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+
+  windows:
+    name: Windows (.exe)
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: desktop
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version without the flow-v prefix
+        shell: bash
+        run: echo "VERSION=${VERSION#flow-v}" >> "$GITHUB_ENV"
+      - name: Install Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: release-windows-${{ hashFiles('desktop/Cargo.lock') }}
+          restore-keys: release-windows-
+      - name: Build
+        run: cargo build --release --locked
+      - name: Rename
+        run: cp target/release/flow.exe "../Flow-$VERSION-windows.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Flow-*-windows.exe
+          if-no-files-found: error
+
+  android:
+    name: Android (.apk)
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version without the flow-v prefix
+        shell: bash
+        run: echo "VERSION=${VERSION#flow-v}" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.44.x"
+          cache: true
+      - run: flutter pub get
+      - name: Signing key (optional)
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: the APK is signed with a debug key."
+            exit 0
+          fi
+          echo "$KEYSTORE" | base64 --decode > android/release.jks
+          {
+            echo "storeFile=../release.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=${KEY_PASSWORD:-$STORE_PASSWORD}"
+          } > android/key.properties
+      - name: Build
+        run: >
+          flutter build apk --release --no-tree-shake-icons
+          --build-name="${VERSION%%[-+]*}"
+          --dart-define=FLOW_CLOUD_URL="$FLOW_CLOUD_URL"
+          --dart-define=FLOW_CLOUD_ANON_KEY="$FLOW_CLOUD_ANON_KEY"
+      - name: Rename
+        run: cp build/app/outputs/flutter-apk/app-release.apk "Flow-$VERSION-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: Flow-*-android.apk
+          if-no-files-found: error
+
+  ios:
+    name: iPhone (.ipa, unsigned)
+    needs: check
+    # Xcode 26 is needed: the widget extension targets iOS 26
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version without the flow-v prefix
+        shell: bash
+        run: echo "VERSION=${VERSION#flow-v}" >> "$GITHUB_ENV"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.44.x"
+          cache: true
+      - run: flutter pub get
+      - name: Build (no code signing)
+        run: >
+          flutter build ios --release --no-codesign --no-tree-shake-icons
+          --build-name="${VERSION%%[-+]*}"
+          --dart-define=FLOW_CLOUD_URL="$FLOW_CLOUD_URL"
+          --dart-define=FLOW_CLOUD_ANON_KEY="$FLOW_CLOUD_ANON_KEY"
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry "Flow-$VERSION-ios-unsigned.ipa" Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios
+          path: Flow-*-ios-unsigned.ipa
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: [windows, android, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Version without the flow-v prefix
+        shell: bash
+        run: echo "VERSION=${VERSION#flow-v}" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Checksums
+        working-directory: out
+        run: sha256sum Flow-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.prerelease && '--prerelease' || '' }}
+        run: |
+          gh release create "$TAG" out/Flow-* out/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Flow $VERSION" \
+            --notes-file out/notes.md \
+            $PRERELEASE
