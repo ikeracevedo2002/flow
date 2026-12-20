@@ -54,7 +54,11 @@ android {
 
   buildTypes {
     release {
-      signingConfig = signingConfigs.getByName("release")
+      // Without key.properties (forks, CI without the upload key) the APK is
+      // signed with the debug key so it still builds and installs.
+      signingConfig =
+        if (keystorePropertiesFile.exists()) signingConfigs.getByName("release")
+        else signingConfigs.getByName("debug")
     }
   }
 }
