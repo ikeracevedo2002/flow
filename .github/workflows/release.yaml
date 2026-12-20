@@ -4,10 +4,14 @@
 #   Flow-<version>-android.apk        Android app
 #   Flow-<version>-ios-unsigned.ipa   iPhone app, unsigned (sign it yourself)
 #
-# Manual only: Actions › Release › Run workflow, on YOUR fork (billed to your
-# personal account; free for public repositories). It tags the chosen branch
-# as flow-v<version> and writes the notes with tool/release_notes.sh: the
-# commits since the previous flow-v* release, grouped by platform.
+# Two ways to start it (billed to your personal account; free for public
+# repositories):
+#   - push a tag:  git tag flow-v0.2.0 && git push origin flow-v0.2.0
+#     (works from any branch: tag runs don't need the workflow on the
+#     default branch, unlike the "Run workflow" button);
+#   - Actions › Release › Run workflow, which creates the tag itself.
+# The notes come from tool/release_notes.sh: the commits since the previous
+# flow-v* release, grouped by platform.
 #
 # Repository settings it reads (Settings › Secrets and variables › Actions):
 #   vars.FLOW_CLOUD_URL, vars.FLOW_CLOUD_ANON_KEY  baked into the apps, as in
@@ -19,6 +23,8 @@
 #   replace the app (uninstall first) instead of updating it.
 name: Release
 on:
+  push:
+    tags: ["flow-v*"]
   workflow_dispatch:
     inputs:
       version:
@@ -38,8 +44,9 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  VERSION: ${{ inputs.version }}
-  TAG: flow-v${{ inputs.version }}
+  # From the input, or from the pushed tag (flow-v0.2.0 → 0.2.0).
+  VERSION: ${{ inputs.version || github.ref_name }}
+  TAG: ${{ inputs.version && format('flow-v{0}', inputs.version) || github.ref_name }}
   FLOW_CLOUD_URL: ${{ vars.FLOW_CLOUD_URL }}
   FLOW_CLOUD_ANON_KEY: ${{ vars.FLOW_CLOUD_ANON_KEY || secrets.FLOW_CLOUD_ANON_KEY }}
 
@@ -51,12 +58,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Version without the flow-v prefix
+        shell: bash
+        run: echo "VERSION=${VERSION#flow-v}" >> "$GITHUB_ENV"
       - name: Version must be new and look like 1.2.3
         run: |
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.]+)?$ ]]; then
             echo "::error::'$VERSION' is not a version like 0.1.0"; exit 1
           fi
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+          if [ "$GITHUB_EVENT_NAME" != "push" ] && git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
             echo "::error::$TAG already exists"; exit 1
           fi
       - name: Changelog
@@ -79,6 +89,9 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - name: Version without the flow-v prefix
+        shell: bash
+        run: echo "VERSION=${VERSION#flow-v}" >> "$GITHUB_ENV"
       - name: Install Rust (stable)
         run: |
           rustup toolchain install stable --profile minimal
@@ -99,7 +112,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: Flow-${{ inputs.version }}-windows.exe
+          path: Flow-*-windows.exe
           if-no-files-found: error
 
   android:
@@ -109,6 +122,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Version without the flow-v prefix
+        shell: bash
+        run: echo "VERSION=${VERSION#flow-v}" >> "$GITHUB_ENV"
       - uses: actions/setup-java@v4
         with:
           distribution: zulu
@@ -148,7 +164,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: android
-          path: Flow-${{ inputs.version }}-android.apk
+          path: Flow-*-android.apk
           if-no-files-found: error
 
   ios:
@@ -159,6 +175,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Version without the flow-v prefix
+        shell: bash
+        run: echo "VERSION=${VERSION#flow-v}" >> "$GITHUB_ENV"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -179,7 +198,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ios
-          path: Flow-${{ inputs.version }}-ios-unsigned.ipa
+          path: Flow-*-ios-unsigned.ipa
           if-no-files-found: error
 
   publish:
@@ -189,6 +208,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Version without the flow-v prefix
+        shell: bash
+        run: echo "VERSION=${VERSION#flow-v}" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: out
