@@ -1,12 +1,11 @@
 {
-    "name": "flow",
-    "short_name": "flow",
+    "name": "Flow",
+    "short_name": "Flow",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#f5f6fa",
+    "theme_color": "#8600a5",
+    "description": "Flow: personal finance, synced between the web and the app.",
     "prefer_related_applications": false,
     "icons": [
         {

@@ -10,6 +10,7 @@
 import "dart:async";
 
 import "package:flow/web/format.dart";
+import "package:flow/web/lazy_fonts.dart";
 import "package:flow/web/pages/home_shell.dart";
 import "package:flow/web/pages/login_page.dart";
 import "package:flow/web/web_theme.dart";
@@ -32,6 +33,7 @@ Future<void> main() async {
   await loadWebThemeMode();
   await initWebLocale();
   runApp(const FlowWebApp());
+  preloadIconFonts();
 }
 
 class FlowWebApp extends StatefulWidget {

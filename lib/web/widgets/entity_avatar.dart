@@ -1,4 +1,7 @@
+import "dart:async";
+
 import "package:flow/web/cloud_store.dart";
+import "package:flow/web/lazy_fonts.dart";
 import "package:flutter/material.dart";
 
 /// Colors for accounts and categories on the web, picked per entity so each
@@ -135,7 +138,7 @@ class EntityAvatar extends StatelessWidget {
         borderRadius: BorderRadius.circular(size * 0.3),
       ),
       child: switch (icon) {
-        GlyphIcon(:final icon) => Icon(icon, size: glyph, color: color),
+        GlyphIcon(:final icon) => _LazyIcon(icon, size: glyph, color: color),
         EmojiIcon(:final emoji) => Text(
           emoji,
           style: TextStyle(fontSize: glyph * 0.9),
@@ -151,5 +154,20 @@ class EntityAvatar extends StatelessWidget {
         ),
       },
     );
+  }
+}
+
+/// An icon whose font may still be downloading (see lazy_fonts.dart).
+class _LazyIcon extends StatelessWidget {
+  final IconData icon;
+  final double size;
+  final Color color;
+
+  const _LazyIcon(this.icon, {required this.size, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    unawaited(ensureIconFont(icon.fontFamily, icon.fontPackage));
+    return Icon(icon, size: size, color: color);
   }
 }

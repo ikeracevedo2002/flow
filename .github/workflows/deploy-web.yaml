@@ -44,6 +44,8 @@ jobs:
           --base-href "/${{ github.event.repository.name }}/"
           --dart-define=FLOW_CLOUD_URL=${{ vars.FLOW_CLOUD_URL }}
           --dart-define=FLOW_CLOUD_ANON_KEY=${{ vars.FLOW_CLOUD_ANON_KEY }}
+      # Icon fonts out of the startup path (see the script)
+      - run: pip install fonttools && python3 tool/slim_web_fonts.py build/web
       - uses: actions/upload-pages-artifact@v3
         with:
           path: build/web
