@@ -1,0 +1,70 @@
+name: Desktop (Rust)
+
+# Solo se lanza a mano (Actions › Desktop (Rust) › Run workflow). Compila la
+# aplicación de escritorio de `desktop/` en los tres sistemas con los
+# ejecutores de GitHub y deja cada binario como artefacto de la ejecución.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Opcionales: si existen, la URL y la clave pública (anon/publishable) del
+  # proyecto de Supabase quedan dentro del binario; si no, se piden al abrirlo.
+  FLOW_CLOUD_URL: ${{ vars.FLOW_CLOUD_URL }}
+  FLOW_CLOUD_ANON_KEY: ${{ secrets.FLOW_CLOUD_ANON_KEY }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux, os: ubuntu-latest, binary: flow }
+          - { name: macos, os: macos-latest, binary: flow }
+          - { name: windows, os: windows-latest, binary: flow.exe }
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      # fastframe pide Rust 1.98 o más nuevo.
+      - name: Install Rust (stable)
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Install Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libxcb1-dev libx11-dev
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            desktop/target
+          key: desktop-${{ matrix.name }}-${{ hashFiles('desktop/Cargo.lock') }}
+          restore-keys: desktop-${{ matrix.name }}-
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Build (release)
+        run: cargo build --release --locked
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flow-desktop-${{ matrix.name }}
+          path: desktop/target/release/${{ matrix.binary }}
+          if-no-files-found: error
+          retention-days: 14
