@@ -569,3 +569,27 @@ Deno.test("set_account_yield and set_account_balance", async () => {
   assertEquals(balance.structuredContent.recorded_as, "interest");
   assertEquals(reconciled, [["acc-2", 1234.5, undefined]]);
 });
+
+Deno.test("get_import_settings names accounts and flags broken rules", async () => {
+  const { repo } = memoryRepo({
+    account: [
+      { uuid: "pp", data: { name: "People Pass", currency: "COP" } },
+      { uuid: "nu", data: { name: "Nubank", currency: "COP" } },
+    ],
+  });
+  repo.settings = () =>
+    Promise.resolve({
+      default_account_uuid: "nu",
+      mark_pending: false,
+      dedupe_window_hours: 48,
+      merchant_rules: [],
+      card_accounts: { "7398": "pp", "paycash.com.co": "People Pass", "1854": "RappiCard" },
+    });
+  const out = (await call(repo, "get_import_settings")).structuredContent;
+  assertEquals(out.default_account, "Nubank");
+  assertEquals(out.card_accounts, [
+    { match: "1854", kind: "card digits", account: null, problem: 'No account "RappiCard"' },
+    { match: "7398", kind: "card digits", account: "People Pass" },
+    { match: "paycash.com.co", kind: "sender", account: "People Pass" },
+  ]);
+});

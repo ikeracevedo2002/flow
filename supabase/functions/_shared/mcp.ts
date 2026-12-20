@@ -413,6 +413,50 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "get_import_settings",
+    title: "Automatic import settings",
+    description:
+      "How Flow files payments it reads from e-mail, Apple Pay or receipts: the \"Card → account\" rules (a card's last digits, a card name or an e-mail sender → account), merchant → category rules, the default account and whether imports start as pending. Rules whose account no longer exists are flagged.",
+    scope: "mcp:read",
+    inputSchema: { type: "object", properties: {} },
+    annotations: { readOnlyHint: true },
+    async run(repo) {
+      const [settings, accounts, categories] = await Promise.all([
+        repo.settings(),
+        repo.entities("account"),
+        repo.entities("category"),
+      ]);
+      const accountName = (key: string | null | undefined) =>
+        findByNameOrUuid(accounts, key ?? undefined)?.data.name ?? null;
+      const categoryName = (key: string) =>
+        findByNameOrUuid(categories, key)?.data.name ?? null;
+      return {
+        card_accounts: Object.entries(settings.card_accounts ?? {}).map((
+          [match, key],
+        ) => ({
+          match,
+          kind: /^\d+$/.test(match.trim())
+            ? "card digits"
+            : /[@.]/.test(match)
+            ? "sender"
+            : "card name",
+          account: accountName(key),
+          ...(accountName(key) ? {} : { problem: `No account "${key}"` }),
+        })),
+        merchant_rules: (settings.merchant_rules ?? []).map((r) => ({
+          match: r.match,
+          category: categoryName(r.category),
+          ...(categoryName(r.category)
+            ? {}
+            : { problem: `No category "${r.category}"` }),
+        })),
+        default_account: accountName(settings.default_account_uuid),
+        imports_start_pending: settings.mark_pending,
+        dedupe_window_hours: settings.dedupe_window_hours,
+      };
+    },
+  },
+  {
     name: "search_transactions",
     title: "Search transactions",
     description:
