@@ -339,6 +339,10 @@ class S {
     "cashflow": ("Flujo de caja", "Cash flow"),
     "last12Months": ("Últimos 12 meses", "Last 12 months"),
     "noData": ("Sin datos todavía", "No data yet"),
+    "sectionFailed": (
+      "No se pudo mostrar esta sección. Recarga la página; si sigue, abre la consola del navegador (F12) y envía el error.",
+      "This section could not be shown. Reload the page; if it persists, open the browser console (F12) and send the error.",
+    ),
     "spendingByCategory": ("Gastos por categoría", "Spending by category"),
     "other": ("Otras", "Other"),
     "recentActivity": ("Actividad reciente", "Recent activity"),

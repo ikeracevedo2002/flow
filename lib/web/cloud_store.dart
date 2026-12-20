@@ -23,9 +23,35 @@ class CloudRow {
 
   String get key => "$type/$uuid";
 
-  String? str(String field) => data[field] as String?;
-  double num_(String field) => (data[field] as num?)?.toDouble() ?? 0.0;
+  /// Fields are read leniently: rows come from the app, the web, e-mail and
+  /// API imports and scripts, and one odd value must not break every screen.
+  /// Text accepts numbers and JSON (stored back as text); numbers accept text.
+  String? str(String field) => switch (data[field]) {
+    null => null,
+    final String text => text,
+    final num number => number.toString(),
+    final bool value => value.toString(),
+    final Object other => _jsonOrNull(other),
+  };
+
+  double num_(String field) => switch (data[field]) {
+    final num number when number.isFinite => number.toDouble(),
+    final String text =>
+      double.tryParse(text.trim())?.isFinite == true
+          ? double.parse(text.trim())
+          : 0.0,
+    _ => 0.0,
+  };
+
   bool flag(String field) => data[field] == true;
+}
+
+String? _jsonOrNull(Object value) {
+  try {
+    return jsonEncode(value);
+  } on Object {
+    return null;
+  }
 }
 
 /// Key of the app's transfer extension in a transaction's `extra`.
@@ -42,8 +68,10 @@ extension TransactionRow on CloudRow {
   bool get isTransactionDeleted => flag("isDeleted");
   bool get isTransfer =>
       (str("extra") ?? "").contains("@flow/default-transfer");
-  List<String> get extraTags =>
-      ((data["extraTags"] as List?) ?? const []).cast<String>();
+  List<String> get extraTags => switch (data["extraTags"]) {
+    final List<dynamic> tags => tags.whereType<String>().toList(),
+    _ => const [],
+  };
   bool get isAutoImported => extraTags.contains("flow:ingest");
 
   /// Interest Flow adds to accounts with a yield.
@@ -56,24 +84,36 @@ extension TransactionRow on CloudRow {
   /// The other side of a transfer.
   String? get transferPartnerUuid {
     if (!isTransfer) return null;
+    final Object? decoded;
     try {
-      final List<dynamic> extensions = jsonDecode(str("extra")!) as List;
-      for (final dynamic extension in extensions) {
-        if (extension is Map && extension["key"] == transferKey) {
-          return extension["relatedTransactionUuid"] as String?;
-        }
-      }
+      decoded = jsonDecode(str("extra") ?? "");
     } on FormatException {
       return null;
+    }
+    // The app stores a list of extensions; accept a single one too.
+    final List<dynamic> extensions = switch (decoded) {
+      final List<dynamic> list => list,
+      final Map<dynamic, dynamic> one => [one],
+      _ => const [],
+    };
+    for (final dynamic extension in extensions) {
+      if (extension is Map && extension["key"] == transferKey) {
+        final Object? related = extension["relatedTransactionUuid"];
+        return related is String ? related : null;
+      }
     }
     return null;
   }
 
   bool get fromApplePay => extraTags.contains("ingest:source:apple_pay");
   bool get fromEmail => extraTags.contains("ingest:source:email");
-  DateTime get transactionDate =>
+  DateTime get transactionDate => switch (data["transactionDate"]) {
+    // Some importers write epoch milliseconds.
+    final int millis => DateTime.fromMillisecondsSinceEpoch(millis),
+    _ =>
       DateTime.tryParse(str("transactionDate") ?? "")?.toLocal() ??
-      DateTime.fromMillisecondsSinceEpoch(0);
+          DateTime.fromMillisecondsSinceEpoch(0),
+  };
 }
 
 class IngestSettings {

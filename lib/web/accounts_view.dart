@@ -79,7 +79,9 @@ String accountDetail(CloudStore store, CloudRow account, double? monthYield) {
   final AccountYield? accountYield = store.yields[account.uuid];
   final double balance = store.balanceOf(account.uuid);
   if (isDebtAccount(account)) {
-    final double? limit = (account.data["creditLimit"] as num?)?.toDouble();
+    final double? limit = account.data["creditLimit"] == null
+        ? null
+        : account.num_("creditLimit");
     return [
       S.get(balance < 0 ? "debt" : "accountType.${account.str("type")}"),
       if (limit != null && limit > 0)

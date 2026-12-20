@@ -14,6 +14,7 @@ import "package:flow/web/lazy_fonts.dart";
 import "package:flow/web/pages/home_shell.dart";
 import "package:flow/web/pages/login_page.dart";
 import "package:flow/web/web_theme.dart";
+import "package:flow/web/widgets/section_error.dart";
 import "package:flutter/material.dart";
 import "package:flutter_localizations/flutter_localizations.dart";
 import "package:supabase_flutter/supabase_flutter.dart";
@@ -23,6 +24,7 @@ const String _anonKey = String.fromEnvironment("FLOW_CLOUD_ANON_KEY");
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  ErrorWidget.builder = sectionErrorWidget;
 
   if (_url.isEmpty || _anonKey.isEmpty) {
     runApp(const _MissingConfigApp());
