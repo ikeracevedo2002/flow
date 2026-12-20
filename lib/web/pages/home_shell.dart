@@ -5,6 +5,7 @@ import "package:flow/web/cloud_store.dart";
 import "package:flow/web/desktop/desktop_shell.dart";
 import "package:flow/web/pages/accounts_page.dart";
 import "package:flow/web/pages/automation_page.dart";
+import "package:flow/web/pages/password_dialog.dart";
 import "package:flow/web/pages/overview_page.dart";
 import "package:flow/web/pages/transaction_dialog.dart";
 import "package:flow/web/pages/transactions_page.dart";
@@ -106,6 +107,15 @@ class _HomeShellState extends State<HomeShell> {
 
     final List<Widget> actions = [
       IconButton(
+        tooltip: S.get(
+          hasPassword(widget.client.auth.currentUser)
+              ? "password.change"
+              : "password.create",
+        ),
+        icon: const Icon(Icons.password_rounded),
+        onPressed: () => showPasswordDialog(context, widget.client),
+      ),
+      IconButton(
         tooltip: S.get("signOut"),
         icon: const Icon(Icons.logout_rounded),
         onPressed: () => Supabase.instance.client.auth.signOut(),
@@ -129,7 +139,10 @@ class _HomeShellState extends State<HomeShell> {
                   alignment: Alignment.bottomCenter,
                   child: Padding(
                     padding: const EdgeInsets.only(bottom: 16.0),
-                    child: actions.first,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: actions,
+                    ),
                   ),
                 ),
               ),

@@ -67,7 +67,13 @@ class _LoginPageState extends State<LoginPage> {
           password: _password.text,
           emailRedirectTo: _redirect,
         );
-        if (response.session == null) _message = S.get("confirmEmail");
+        // An existing e-mail (e.g. a Google account) comes back without
+        // identities: nothing was created and no e-mail is sent
+        if (response.user?.identities?.isEmpty ?? false) {
+          _message = S.get("login.exists");
+        } else if (response.session == null) {
+          _message = S.get("confirmEmail");
+        }
       } else {
         await auth.signInWithPassword(
           email: _email.text.trim(),
@@ -75,7 +81,11 @@ class _LoginPageState extends State<LoginPage> {
         );
       }
     } on AuthException catch (e) {
-      _message = e.message;
+      _message = e.code == "invalid_credentials"
+          ? S.get("login.invalid")
+          : e.code == ErrorCode.userAlreadyExists.code
+          ? S.get("login.exists")
+          : e.message;
     } finally {
       if (mounted) setState(() => _busy = false);
     }

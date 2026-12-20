@@ -5,6 +5,7 @@ import "package:flow/web/desktop/desktop_overview.dart";
 import "package:flow/web/desktop/desktop_transactions.dart";
 import "package:flow/web/pages/accounts_page.dart";
 import "package:flow/web/pages/automation_page.dart";
+import "package:flow/web/pages/password_dialog.dart";
 import "package:flow/web/pages/transaction_dialog.dart";
 import "package:flow/web/web_strings.dart";
 import "package:flow/web/web_theme.dart";
@@ -171,6 +172,7 @@ class _DesktopShellState extends State<DesktopShell> {
                 page: _page,
                 pending: _store.transactions.where((tx) => tx.isPending).length,
                 email: widget.client.auth.currentUser?.email,
+                client: widget.client,
                 onNavigate: (page) {
                   if (page == DesktopPage.transactions &&
                       _page != DesktopPage.transactions) {
@@ -304,6 +306,7 @@ class _Sidebar extends StatelessWidget {
   final DesktopPage page;
   final int pending;
   final String? email;
+  final SupabaseClient client;
   final ValueChanged<DesktopPage> onNavigate;
   final VoidCallback onNewTransaction;
   final VoidCallback onScanReceipt;
@@ -313,6 +316,7 @@ class _Sidebar extends StatelessWidget {
     required this.page,
     required this.pending,
     required this.email,
+    required this.client,
     required this.onNavigate,
     required this.onNewTransaction,
     required this.onScanReceipt,
@@ -446,6 +450,16 @@ class _Sidebar extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall,
                 ),
+              ),
+              IconButton(
+                tooltip: S.get(
+                  hasPassword(client.auth.currentUser)
+                      ? "password.change"
+                      : "password.create",
+                ),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.password_rounded, size: 20.0),
+                onPressed: () => showPasswordDialog(context, client),
               ),
               IconButton(
                 tooltip: "${S.get("shortcuts")} (?)",

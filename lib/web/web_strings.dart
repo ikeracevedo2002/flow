@@ -377,5 +377,52 @@ class S {
     ),
     "setup.create": ("Crear", "Create"),
     "setup.manual": ("Crear una cuenta a mano", "Create an account manually"),
+    "password.create": ("Crear contraseña", "Create a password"),
+    "password.change": ("Cambiar contraseña", "Change password"),
+    "password.createHint": (
+      "Así también podrás entrar con {email} y esta contraseña, además de con Google. Es la misma cuenta.",
+      "You'll also be able to sign in with {email} and this password, besides Google. It's the same account.",
+    ),
+    "password.changeHint": (
+      "Para entrar con {email} y contraseña. Google sigue funcionando igual.",
+      "To sign in with {email} and a password. Google keeps working too.",
+    ),
+    "password.methods": ("Formas de entrar", "Sign-in methods"),
+    "password.methodEmail": ("Correo y contraseña", "E-mail and password"),
+    "password.repeat": ("Repite la contraseña", "Repeat the password"),
+    "password.tooShort": ("Al menos 8 caracteres", "At least 8 characters"),
+    "password.mismatch": (
+      "Las contraseñas no coinciden",
+      "Passwords don't match",
+    ),
+    "password.same": (
+      "Es igual a la actual; elige otra",
+      "It's the same as the current one; pick another",
+    ),
+    "password.weak": (
+      "Demasiado débil: usa más caracteres, números o símbolos",
+      "Too weak: use more characters, numbers or symbols",
+    ),
+    "password.codeSent": (
+      "Por seguridad, te hemos enviado un código a tu correo. Escríbelo para confirmar.",
+      "For security, we've e-mailed you a code. Enter it to confirm.",
+    ),
+    "password.code": ("Código del correo", "Code from the e-mail"),
+    "password.codeRequired": (
+      "Escribe el código del correo",
+      "Enter the code from the e-mail",
+    ),
+    "password.saved": (
+      "Contraseña guardada. Ya puedes entrar con correo y contraseña.",
+      "Password saved. You can now sign in with e-mail and password.",
+    ),
+    "login.invalid": (
+      "Correo o contraseña incorrectos. Si creaste la cuenta con Google, entra con Google y crea una contraseña desde tu perfil, o usa «¿Olvidaste tu contraseña?».",
+      "Wrong e-mail or password. If you signed up with Google, sign in with Google and create a password from your profile, or use “Forgot your password?”.",
+    ),
+    "login.exists": (
+      "Ya hay una cuenta con ese correo (quizá con Google). Entra con Google o usa «¿Olvidaste tu contraseña?» para ponerle una.",
+      "There's already an account with that e-mail (maybe with Google). Sign in with Google, or use “Forgot your password?” to set one.",
+    ),
   };
 }
