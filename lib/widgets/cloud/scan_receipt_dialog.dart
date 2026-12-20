@@ -119,7 +119,8 @@ class _ScanReceiptDialogState extends State<ScanReceiptDialog> {
     final bool done =
         result != null &&
         result.status != ReceiptScanStatus.error &&
-        result.status != ReceiptScanStatus.noApiKey;
+        result.status != ReceiptScanStatus.noApiKey &&
+        result.status != ReceiptScanStatus.disabled;
 
     return AlertDialog(
       title: Text(_t("title")),
@@ -219,6 +220,11 @@ class _ResultView extends StatelessWidget {
         colors.error,
         strings("noKey"),
       ),
+      ReceiptScanStatus.disabled => (
+        Icons.block_rounded,
+        colors.error,
+        strings("disabled"),
+      ),
       ReceiptScanStatus.error => (
         Icons.error_rounded,
         colors.error,
@@ -247,6 +253,11 @@ class _ResultView extends StatelessWidget {
               if (details.isNotEmpty &&
                   result.status != ReceiptScanStatus.noApiKey)
                 Text(details, style: Theme.of(context).textTheme.titleSmall),
+              if (result.createdCategory case final String name)
+                Text(
+                  strings("createdCategory").replaceAll("{name}", name),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
             ],
           ),
         ),

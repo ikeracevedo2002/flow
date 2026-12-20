@@ -177,6 +177,26 @@ class S {
       "Couldn't load the OpenCode Go model list.",
     ),
     "ai.retry": ("Reintentar", "Retry"),
+    "ai.capabilities": ("Qué puede hacer la IA", "What the AI can do"),
+    "ai.cap.createTransactions": ("Crear transacciones", "Create transactions"),
+    "ai.cap.createTransactions.hint": (
+      "Lee los e-mails que las reglas no entienden y los tickets en foto, y añade los pagos.",
+      "Reads e-mails the rules can't understand and receipt photos, and adds the payments.",
+    ),
+    "ai.cap.assignCategories": ("Asignar categorías", "Assign categories"),
+    "ai.cap.assignCategories.hint": (
+      "Elige una de tus categorías cuando ninguna regla de comercio aplica.",
+      "Picks one of your categories when no merchant rule applies.",
+    ),
+    "ai.cap.createCategories": ("Crear categorías", "Create categories"),
+    "ai.cap.createCategories.hint": (
+      "Si el pago no encaja en ninguna de tus categorías, crea una nueva.",
+      "If the payment fits none of your categories, creates a new one.",
+    ),
+    "ai.cap.requires": (
+      "Necesita «{name}» activado.",
+      "Needs “{name}” turned on.",
+    ),
     "receipt.scan": ("Escanear ticket", "Scan receipt"),
     "receipt.scanDescription": (
       "Haz una foto de un ticket y la IA lo añade como gasto",
@@ -215,6 +235,14 @@ class S {
       "First save your OpenCode Go API key in the Artificial intelligence section.",
     ),
     "receipt.error": ("No se pudo leer", "Couldn't read it"),
+    "receipt.disabled": (
+      "La IA tiene desactivado «Crear transacciones». Actívalo en el apartado de Inteligencia artificial.",
+      "“Create transactions” is turned off for the AI. Turn it on in the Artificial intelligence section.",
+    ),
+    "receipt.createdCategory": (
+      "La IA ha creado la categoría «{name}».",
+      "The AI created the category “{name}”.",
+    ),
     "invalidAmount": ("Importe no válido", "Invalid amount"),
     "pendingHint": (
       "No cuenta en los saldos hasta que lo confirmes",

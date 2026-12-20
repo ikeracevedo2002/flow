@@ -10,16 +10,19 @@
 import { parsePaymentEmail } from "../_shared/email_parser.ts";
 import {
   adminClient,
+  aiCategorizer,
   authenticate,
   corsHeaders,
   httpStatusOf,
   ingestPayment,
   isAlreadyProcessed,
   jsonResponse,
-  loadLlmConfig,
+  loadAiSettings,
+  loadCategoryContext,
   recordIgnored,
 } from "../_shared/ingest.ts";
 import {
+  type CategorySuggestion,
   extractWithLlm,
   type LlmImage,
   readImages,
@@ -65,18 +68,25 @@ Deno.serve(async (req) => {
 
   let parsed = parsePaymentEmail(input);
   let parser = "rules";
+  let categorySuggestion: CategorySuggestion | undefined;
+  const ai = await loadAiSettings(db, userId);
 
-  if (!parsed || parsed.confidence < MIN_CONFIDENCE) {
+  if (
+    (!parsed || parsed.confidence < MIN_CONFIDENCE) &&
+    ai.capabilities.createTransactions
+  ) {
     try {
       const fromLlm = await extractWithLlm(
         input,
-        await loadLlmConfig(db, userId),
+        ai.config,
         images,
+        await loadCategoryContext(db, userId, ai),
       );
       if (fromLlm) {
         // The model saying "not a payment" overrides weak heuristics
         parsed = fromLlm.payment;
         parser = `llm:${fromLlm.model}`;
+        categorySuggestion = fromLlm.category;
       }
     } catch (e) {
       console.warn("LLM extraction failed, keeping heuristics", e);
@@ -107,7 +117,22 @@ Deno.serve(async (req) => {
       from: email.from,
       subject: email.subject,
       images: images.length,
+      category: categorySuggestion,
     },
+    categorySuggestion,
+  }, {
+    // Mails the rules read alone get categorized by the AI when allowed
+    suggestCategory: categorySuggestion ? undefined : aiCategorizer(
+      db,
+      userId,
+      ai,
+      {
+        merchant: parsed.merchant,
+        amount: parsed.amount,
+        type: parsed.type,
+        text: email.subject,
+      },
+    ),
   });
 
   return jsonResponse(result, httpStatusOf(result));

@@ -138,6 +138,19 @@ class _AiSettingsCardState extends State<AiSettingsCard> {
                 onRemove: () =>
                     _run(widget.repository.removeApiKey, _t("keyRemoved")),
               ),
+              _Capabilities(
+                settings: settings,
+                enabled: !_busy,
+                strings: widget.strings,
+                onChanged: (capability, value) => _run(
+                  () => widget.repository.saveCapability(
+                    settings,
+                    capability,
+                    value,
+                  ),
+                  _t("saved"),
+                ),
+              ),
               _ModelPickers(
                 models: _models,
                 error: _modelsError,
@@ -152,6 +165,63 @@ class _AiSettingsCardState extends State<AiSettingsCard> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// What the AI may do, each one switchable. Translations use the keys
+/// `capabilities`, `cap.<name>`, `cap.<name>.hint` and `cap.requires`.
+class _Capabilities extends StatelessWidget {
+  final AiSettings settings;
+  final bool enabled;
+  final AiStrings strings;
+  final void Function(AiCapability capability, bool value) onChanged;
+
+  const _Capabilities({
+    required this.settings,
+    required this.enabled,
+    required this.strings,
+    required this.onChanged,
+  });
+
+  static const Map<AiCapability, IconData> _icons = {
+    AiCapability.createTransactions: Icons.receipt_long_rounded,
+    AiCapability.assignCategories: Icons.category_rounded,
+    AiCapability.createCategories: Icons.create_new_folder_rounded,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final TextTheme text = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(strings("capabilities"), style: text.titleSmall),
+        for (final AiCapability capability in AiCapability.values)
+          Builder(
+            builder: (context) {
+              final AiCapability? requires = capability.requires;
+              final bool blocked =
+                  requires != null && !settings.isEnabled(requires);
+              final String hint = strings("cap.${capability.name}.hint");
+              return SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: Icon(_icons[capability]),
+                title: Text(strings("cap.${capability.name}")),
+                subtitle: Text(
+                  blocked
+                      ? "$hint\n${strings("cap.requires").replaceAll("{name}", strings("cap.${requires.name}"))}"
+                      : hint,
+                ),
+                isThreeLine: blocked,
+                value: settings.isEnabled(capability),
+                onChanged: !enabled || blocked
+                    ? null
+                    : (value) => onChanged(capability, value),
+              );
+            },
+          ),
+      ],
     );
   }
 }

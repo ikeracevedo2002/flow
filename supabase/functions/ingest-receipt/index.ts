@@ -18,10 +18,12 @@ import {
   corsHeaders,
   ingestPayment,
   jsonResponse,
-  loadLlmConfig,
+  loadAiSettings,
+  loadCategoryContext,
   recordIgnored,
 } from "../_shared/ingest.ts";
 import {
+  type CategorySuggestion,
   extractReceiptWithLlm,
   type LlmImage,
   type LlmReceipt,
@@ -76,7 +78,16 @@ Deno.serve(async (req) => {
     return jsonResponse({ error: message }, 400);
   }
 
-  const config = await loadLlmConfig(db, userId);
+  const ai = await loadAiSettings(db, userId);
+  const config = ai.config;
+  if (!ai.capabilities.createTransactions) {
+    return jsonResponse({
+      status: "error",
+      error: "capability_disabled",
+      summary:
+        "Creating transactions with AI is turned off in the AI settings.",
+    }, 403);
+  }
   if (!config) {
     return jsonResponse({
       status: "error",
@@ -92,10 +103,16 @@ Deno.serve(async (req) => {
 
   let receipt: LlmReceipt;
   let model: string;
+  let category: CategorySuggestion | undefined;
   try {
-    const result = await extractReceiptWithLlm(image, config, note);
+    const result = await extractReceiptWithLlm(
+      image,
+      config,
+      note,
+      await loadCategoryContext(db, userId, ai),
+    );
     if (!result) throw new Error("No API key");
-    ({ receipt, model } = result);
+    ({ receipt, model, category } = result);
   } catch (e) {
     console.warn("Receipt extraction failed", e);
     return jsonResponse({
@@ -131,7 +148,8 @@ Deno.serve(async (req) => {
       Number.isFinite(offset) && Math.abs(offset) <= 14 * 60 ? offset : 0,
     ),
     notes: receiptNotes(receipt, note),
-    parsed: { model, receipt },
+    parsed: { model, receipt, category },
+    categorySuggestion: category,
   });
 
   return jsonResponse(

@@ -41,6 +41,26 @@ class OpenCodeModel {
   }
 }
 
+/// Something the user lets the AI do, stored in
+/// `ingest_settings.ai_capabilities` under [key]. The server reads the same
+/// keys and defaults (`readCapabilities` in llm_extract.ts).
+enum AiCapability {
+  /// Read e-mails and receipts the rules can't, and create transactions.
+  createTransactions("create_transactions", true),
+
+  /// Pick one of the user's categories when no merchant rule applies.
+  assignCategories("assign_categories", true),
+
+  /// Create a category when none fits. Needs [assignCategories].
+  createCategories("create_categories", false, requires: assignCategories);
+
+  final String key;
+  final bool defaultValue;
+  final AiCapability? requires;
+
+  const AiCapability(this.key, this.defaultValue, {this.requires});
+}
+
 /// What the user configured. Null models mean the defaults.
 class AiSettings {
   /// Last 4 characters of the saved API key, or null if there is none.
@@ -48,7 +68,24 @@ class AiSettings {
   final String? model;
   final String? fallbackModel;
 
-  const AiSettings({this.keyHint, this.model, this.fallbackModel});
+  /// Stored choices; missing ones take [AiCapability.defaultValue].
+  final Map<String, bool> capabilities;
+
+  const AiSettings({
+    this.keyHint,
+    this.model,
+    this.fallbackModel,
+    this.capabilities = const {},
+  });
+
+  /// The user's choice for [capability], ignoring what it requires.
+  bool chosen(AiCapability capability) =>
+      capabilities[capability.key] ?? capability.defaultValue;
+
+  /// Whether the AI actually does it: chosen, and what it needs is on.
+  bool isEnabled(AiCapability capability) =>
+      chosen(capability) &&
+      (capability.requires == null || isEnabled(capability.requires!));
 }
 
 /// Reads and saves the user's AI settings for reading bank e-mails: their
@@ -98,13 +135,19 @@ class AiSettingsRepository {
       client.rpc("llm_api_key_hint"),
       client
           .from("ingest_settings")
-          .select("llm_model, llm_fallback_model")
+          .select("llm_model, llm_fallback_model, ai_capabilities")
           .maybeSingle(),
     ).wait;
+    final Object? capabilities = settings?["ai_capabilities"];
     return AiSettings(
       keyHint: hint as String?,
       model: settings?["llm_model"] as String?,
       fallbackModel: settings?["llm_fallback_model"] as String?,
+      capabilities: {
+        if (capabilities is Map)
+          for (final MapEntry(:key, :value) in capabilities.entries)
+            if (key is String && value is bool) key: value,
+      },
     );
   }
 
@@ -115,6 +158,20 @@ class AiSettingsRepository {
 
   Future<void> removeApiKey() =>
       client.rpc("set_llm_api_key", params: {"api_key": ""});
+
+  /// Turns one capability on or off, keeping the others as they are.
+  Future<void> saveCapability(
+    AiSettings current,
+    AiCapability capability,
+    bool enabled,
+  ) async {
+    final String? userId = client.auth.currentUser?.id;
+    if (userId == null) throw const AuthException("Not signed in");
+    await client.from("ingest_settings").upsert({
+      "user_id": userId,
+      "ai_capabilities": {...current.capabilities, capability.key: enabled},
+    });
+  }
 
   /// Saves the models; a null or default value stores "use the default".
   Future<void> saveModels({String? model, String? fallbackModel}) async {

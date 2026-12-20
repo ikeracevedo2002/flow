@@ -4,15 +4,22 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 
 import {
+  categorizeWithLlm,
+  categoryContextFor,
   clearCatalogCache,
+  DEFAULT_CAPABILITIES,
   extractReceiptWithLlm,
   extractWithLlm,
   MODELS_URL,
   parseLlmAnswer,
   parseReceiptAnswer,
+  readCapabilities,
+  readCategoryAnswer,
   readImages,
   receiptDate,
+  SCHEMA,
   toModelInfo,
+  withCategoryFields,
 } from "./llm_extract.ts";
 
 const realFetch = globalThis.fetch;
@@ -312,4 +319,117 @@ test("e-mails without images keep a plain text message", async () => {
   const parts = (withImage[0].body.messages as { content: unknown[] }[])[1]
     .content;
   assert.equal(parts.length, 2);
+});
+
+test("capabilities default and depend on each other", () => {
+  assert.deepEqual(readCapabilities(null), DEFAULT_CAPABILITIES);
+  assert.deepEqual(readCapabilities({ create_categories: true }), {
+    createTransactions: true,
+    assignCategories: true,
+    createCategories: true,
+  });
+  // Creating categories needs categorizing
+  assert.equal(
+    readCapabilities({ assign_categories: false, create_categories: true })
+      .createCategories,
+    false,
+  );
+  assert.equal(
+    readCapabilities({ create_transactions: "no" }).createTransactions,
+    true,
+  );
+});
+
+test("category context only when the AI may categorize", () => {
+  const caps = readCapabilities({});
+  assert.equal(
+    categoryContextFor({ ...caps, assignCategories: false }, ["Food"]),
+    null,
+  );
+  assert.equal(categoryContextFor(caps, []), null);
+  assert.deepEqual(
+    categoryContextFor({ ...caps, createCategories: true }, [" Food ", "Food"]),
+    { names: ["Food"], allowCreate: true },
+  );
+});
+
+test("schema gets the category fields the context allows", () => {
+  const only = withCategoryFields(SCHEMA, {
+    names: ["Food"],
+    allowCreate: false,
+  });
+  assert.ok((only.required as string[]).includes("category"));
+  assert.ok(!("new_category_name" in (only.properties as object)));
+  const create = withCategoryFields(SCHEMA, { names: [], allowCreate: true });
+  assert.ok((create.required as string[]).includes("new_category_emoji"));
+  assert.equal(withCategoryFields(SCHEMA, null), SCHEMA);
+});
+
+test("category answers are validated against the user's categories", () => {
+  const ctx = { names: ["Comer fuera", "Compras"], allowCreate: true };
+  const answer = (o: object) => readCategoryAnswer(JSON.stringify(o), ctx);
+  assert.deepEqual(answer({ category: "comer FUERA" }), {
+    existing: "Comer fuera",
+  });
+  assert.deepEqual(
+    answer({
+      category: "",
+      new_category_name: " Mascotas ",
+      new_category_emoji: "🐶 dog",
+    }),
+    { create: { name: "Mascotas", emoji: "🐶" } },
+  );
+  // A "new" name that already exists is the existing one
+  assert.deepEqual(answer({ category: "Nope", new_category_name: "compras" }), {
+    existing: "Compras",
+  });
+  assert.deepEqual(
+    answer({ new_category_name: "Gym", new_category_emoji: "x" }),
+    { create: { name: "Gym", emoji: "🏷️" } },
+  );
+  // Without permission to create, proposals are dropped
+  assert.equal(
+    readCategoryAnswer(
+      JSON.stringify({ category: "", new_category_name: "Gym" }),
+      { ...ctx, allowCreate: false },
+    ),
+    undefined,
+  );
+  assert.equal(readCategoryAnswer("{}", null), undefined);
+});
+
+test("e-mail extraction sends categories and returns the choice", async () => {
+  const calls = mockFetch(() =>
+    reply(JSON.stringify({
+      ...JSON.parse(goodAnswer),
+      category: "",
+      new_category_name: "Mascotas",
+      new_category_emoji: "🐾",
+    }))
+  );
+  const result = await extractWithLlm(email, config, [], {
+    names: ["Compras"],
+    allowCreate: true,
+  });
+  assert.deepEqual(result?.category, {
+    create: { name: "Mascotas", emoji: "🐾" },
+  });
+  const sent = JSON.stringify(calls[0].body);
+  assert.ok(sent.includes("Compras"));
+  assert.ok(sent.includes("new_category_name"));
+});
+
+test("categorizeWithLlm picks an existing category", async () => {
+  const calls = mockFetch(() => reply('{"category":"Compras"}'));
+  const out = await categorizeWithLlm(
+    { merchant: "Zara", amount: 30 },
+    config,
+    { names: ["Compras", "Comida"], allowCreate: false },
+  );
+  assert.deepEqual(out, { existing: "Compras" });
+  assert.equal(calls.length, 1);
+  assert.equal(
+    await categorizeWithLlm({ merchant: "Zara", amount: 30 }, config, null),
+    null,
+  );
 });

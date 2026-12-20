@@ -61,6 +61,11 @@ La web no puede usar ObjectBox (no funciona en navegadores), así que lee y escr
 
    Haces una foto (o eliges una de la galería), añades una nota opcional y la función `ingest-receipt` la lee con tus modelos: total, moneda, comercio, fecha/hora, últimos dígitos de la tarjeta y líneas del ticket (que van a la descripción). Se crea una transacción, o se vincula con la que ya llegó por Apple Pay o Gmail si coincide el importe. Subir la misma foto dos veces no duplica nada. Las fotos se reducen a 2000 px antes de enviarse (máx. 5 MB; JPEG, PNG, WebP o GIF) y no se guardan: solo se mandan al modelo.
 
+   **Qué puede hacer la IA** (mismo apartado, interruptores uno a uno; se aplican en el servidor):
+   - *Crear transacciones* (activado por defecto): lee los e-mails que las reglas no entienden y los tickets en foto. Si lo desactivas, los e-mails solo se leen con las reglas y el escaneo de tickets queda desactivado.
+   - *Asignar categorías* (activado): si ninguna regla *Comercio → categoría* aplica, la IA elige una de tus categorías. También categoriza los pagos de Apple Pay y los e-mails que las reglas leen solas. Tus reglas siempre tienen prioridad.
+   - *Crear categorías* (desactivado; necesita la anterior): si el pago no encaja en ninguna categoría, la IA crea una nueva con un nombre corto y un emoji, y se sincroniza con la app.
+
    El script de Gmail también envía las imágenes adjuntas de los e-mails (hasta 3, entre 15 KB y 4 MB, para saltarse logos), y la IA las mira cuando el texto no basta. Si actualizas desde una versión anterior, vuelve a copiar `FlowGmailSync.gs`.
 
 Necesitarás la **Project URL** y la **publishable (anon) key** (*Project Settings › API*). La anon key es pública por diseño; los datos los protege RLS.

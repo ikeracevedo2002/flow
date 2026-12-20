@@ -20,11 +20,13 @@
 import { findAmounts, parseLocalizedNumber } from "../_shared/email_parser.ts";
 import {
   adminClient,
+  aiCategorizer,
   authenticate,
   corsHeaders,
   httpStatusOf,
   ingestPayment,
   jsonResponse,
+  loadAiSettings,
 } from "../_shared/ingest.ts";
 
 function parseAmount(raw: unknown): { amount: number; currency?: string } {
@@ -39,7 +41,9 @@ const str = (value: unknown) =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
 
 Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
   if (req.method !== "POST") return jsonResponse({ error: "POST only" }, 405);
 
   const db = adminClient();
@@ -54,18 +58,27 @@ Deno.serve(async (req) => {
   }
 
   const { amount, currency } = parseAmount(body.amount);
+  const type = body.type === "income" ? "income" : "expense";
+  const ai = await loadAiSettings(db, userId);
   const result = await ingestPayment(db, userId, {
     source: body.source === "apple_pay" ? "apple_pay" : "api",
     externalId: str(body.id),
     amount,
     currency: str(body.currency)?.toUpperCase() ?? currency,
-    type: body.type === "income" ? "income" : "expense",
+    type,
     merchant: str(body.merchant),
     card: str(body.card),
     account: str(body.account),
     category: str(body.category),
     notes: str(body.notes),
     date: str(body.date),
+  }, {
+    suggestCategory: aiCategorizer(db, userId, ai, {
+      merchant: str(body.merchant),
+      amount,
+      type,
+      text: str(body.notes),
+    }),
   });
 
   return jsonResponse(result, httpStatusOf(result));

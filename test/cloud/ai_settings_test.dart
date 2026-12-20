@@ -80,6 +80,18 @@ class _FakeRepository extends AiSettingsRepository {
     settings = AiSettings(keyHint: apiKey.substring(apiKey.length - 4));
     return settings.keyHint;
   }
+
+  @override
+  Future<void> saveCapability(
+    AiSettings current,
+    AiCapability capability,
+    bool enabled,
+  ) async {
+    calls.add("${capability.key}=$enabled");
+    settings = AiSettings(
+      capabilities: {...current.capabilities, capability.key: enabled},
+    );
+  }
 }
 
 void main() {
@@ -124,6 +136,58 @@ void main() {
     expect(find.textContaining("sk-test"), findsNothing);
 
     // Let the snack bar time out
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
+  });
+
+  test("capabilities have defaults and requirements", () {
+    const AiSettings defaults = AiSettings();
+    expect(defaults.isEnabled(AiCapability.createTransactions), isTrue);
+    expect(defaults.isEnabled(AiCapability.assignCategories), isTrue);
+    expect(defaults.isEnabled(AiCapability.createCategories), isFalse);
+
+    const AiSettings noAssign = AiSettings(
+      capabilities: {"assign_categories": false, "create_categories": true},
+    );
+    expect(noAssign.chosen(AiCapability.createCategories), isTrue);
+    expect(noAssign.isEnabled(AiCapability.createCategories), isFalse);
+  });
+
+  testWidgets("capabilities can be switched one by one", (tester) async {
+    final _FakeRepository repository = _FakeRepository(const AiSettings());
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: AiSettingsCard(repository: repository, strings: (k) => k),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    SwitchListTile tile(String name) => tester.widget<SwitchListTile>(
+      find.ancestor(
+        of: find.text("cap.$name"),
+        matching: find.byType(SwitchListTile),
+      ),
+    );
+    expect(tile("createTransactions").value, isTrue);
+    expect(tile("createCategories").value, isFalse);
+
+    await tester.tap(find.text("cap.createCategories"));
+    await tester.pumpAndSettle();
+    expect(repository.calls, ["create_categories=true"]);
+    expect(tile("createCategories").value, isTrue);
+
+    // Without assigning categories, creating them is blocked
+    await tester.tap(find.text("cap.assignCategories"));
+    await tester.pumpAndSettle();
+    expect(repository.calls.last, "assign_categories=false");
+    expect(tile("createCategories").value, isFalse);
+    expect(tile("createCategories").onChanged, isNull);
+    expect(find.textContaining("cap.requires"), findsOneWidget);
+
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
   });

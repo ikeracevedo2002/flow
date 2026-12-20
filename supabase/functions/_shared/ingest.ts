@@ -2,6 +2,15 @@
 // generic API call) into a Flow transaction stored in `sync_entities`, so it
 // shows up on every synced device and on the web app.
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import {
+  type AiCapabilities,
+  categorizeWithLlm,
+  type CategoryContext,
+  categoryContextFor,
+  type CategorySuggestion,
+  type LlmConfig,
+  readCapabilities,
+} from "./llm_extract.ts";
 
 export type IngestSource = "apple_pay" | "email" | "api" | "receipt";
 
@@ -24,6 +33,17 @@ export interface PaymentInput {
   /** ISO 8601 */
   date?: string;
   parsed?: unknown;
+  /** The AI's category choice, used when no merchant rule applies. */
+  categorySuggestion?: CategorySuggestion;
+}
+
+export interface IngestOptions {
+  /**
+   * Asked for a category only when nothing else decided one (no explicit
+   * category, no merchant rule, no suggestion), so the AI isn't called for
+   * payments that are already categorized.
+   */
+  suggestCategory?: () => Promise<CategorySuggestion | null>;
 }
 
 export interface IngestResult {
@@ -32,6 +52,8 @@ export interface IngestResult {
   summary: string;
   /** Set on errors worth retrying later, e.g. before any account synced. */
   code?: "no_accounts";
+  /** Name of the category the AI created for this payment. */
+  createdCategory?: string;
 }
 
 /** HTTP status for an ingest result: retryable errors get 409. */
@@ -140,24 +162,78 @@ export async function authenticate(
 }
 
 /** The user's OpenCode Go key and models, or null if they saved no key. */
-export async function loadLlmConfig(
+export interface AiSettings {
+  /** Null without an API key. */
+  config: LlmConfig | null;
+  capabilities: AiCapabilities;
+}
+
+/** The user's OpenCode Go key, models and AI capabilities. */
+export async function loadAiSettings(
   db: SupabaseClient,
   userId: string,
-): Promise<
-  { apiKey: string; model?: string; fallbackModel?: string } | null
-> {
+): Promise<AiSettings> {
   const [{ data: credentials }, { data: settings }] = await Promise.all([
     db.from("llm_credentials").select("api_key").eq("user_id", userId)
       .maybeSingle(),
-    db.from("ingest_settings").select("llm_model, llm_fallback_model")
+    db.from("ingest_settings")
+      .select("llm_model, llm_fallback_model, ai_capabilities")
       .eq("user_id", userId).maybeSingle(),
   ]);
-  if (!credentials?.api_key) return null;
   return {
-    apiKey: credentials.api_key,
-    model: settings?.llm_model ?? undefined,
-    fallbackModel: settings?.llm_fallback_model ?? undefined,
+    config: credentials?.api_key
+      ? {
+        apiKey: credentials.api_key,
+        model: settings?.llm_model ?? undefined,
+        fallbackModel: settings?.llm_fallback_model ?? undefined,
+      }
+      : null,
+    capabilities: readCapabilities(settings?.ai_capabilities),
   };
+}
+
+/** What the AI may do with categories, with the user's current ones. */
+export async function loadCategoryContext(
+  db: SupabaseClient,
+  userId: string,
+  ai: AiSettings,
+): Promise<CategoryContext | null> {
+  if (!ai.config || !ai.capabilities.assignCategories) return null;
+  return categoryContextFor(
+    ai.capabilities,
+    await loadCategoryNames(db, userId),
+  );
+}
+
+/**
+ * [IngestOptions.suggestCategory] for a payment read without AI (Apple Pay,
+ * confident e-mail rules), when the user lets the AI categorize.
+ */
+export function aiCategorizer(
+  db: SupabaseClient,
+  userId: string,
+  ai: AiSettings,
+  payment: { merchant?: string; amount: number; type?: string; text?: string },
+): IngestOptions["suggestCategory"] {
+  if (!ai.config || !ai.capabilities.assignCategories || !payment.merchant) {
+    return undefined;
+  }
+  return async () =>
+    categorizeWithLlm(
+      payment,
+      ai.config,
+      await loadCategoryContext(db, userId, ai),
+    );
+}
+
+/** Names of the user's categories, for the AI to choose from. */
+export async function loadCategoryNames(
+  db: SupabaseClient,
+  userId: string,
+): Promise<string[]> {
+  return (await loadEntities(db, userId, "category"))
+    .map((row) => String(row.data.name ?? ""))
+    .filter(Boolean);
 }
 
 const normalize = (value: string) =>
@@ -258,6 +334,77 @@ function resolveCategory(
     }
   }
   return undefined;
+}
+
+/** Creates a category as the app's `Category.toJson` writes it. */
+async function createCategory(
+  db: SupabaseClient,
+  userId: string,
+  categories: EntityRow[],
+  wanted: { name: string; emoji: string },
+): Promise<EntityRow> {
+  const existing = findByNameOrUuid(categories, wanted.name);
+  if (existing) return existing;
+  const uuid = crypto.randomUUID();
+  const data: Json = {
+    uuid,
+    createdDate: new Date().toISOString(),
+    name: wanted.name.slice(0, 48),
+    iconCode: `CharacterFlowIcon:${wanted.emoji}`,
+    colorSchemeName: null,
+  };
+  const { error } = await db.from("sync_entities").insert({
+    user_id: userId,
+    entity_type: "category",
+    uuid,
+    data,
+    updated_by: "ingest:ai",
+  });
+  if (error) throw error;
+  const row: EntityRow = { uuid, data };
+  categories.push(row);
+  return row;
+}
+
+/**
+ * The category for a payment: an explicit one or a merchant rule first (the
+ * user's own rules always win), then the AI's suggestion, which may create
+ * a new category.
+ */
+async function chooseCategory(
+  db: SupabaseClient,
+  userId: string,
+  categories: EntityRow[],
+  settings: IngestSettings,
+  input: PaymentInput,
+  options: IngestOptions,
+): Promise<{ category?: EntityRow; created?: string }> {
+  const fromRules = resolveCategory(categories, settings, input);
+  if (fromRules) return { category: fromRules };
+
+  let suggestion = input.categorySuggestion;
+  if (!suggestion && options.suggestCategory) {
+    try {
+      suggestion = (await options.suggestCategory()) ?? undefined;
+    } catch (e) {
+      console.warn("AI categorization failed", e);
+    }
+  }
+  if (suggestion?.existing) {
+    return { category: findByNameOrUuid(categories, suggestion.existing) };
+  }
+  if (suggestion?.create) {
+    const known = findByNameOrUuid(categories, suggestion.create.name);
+    if (known) return { category: known };
+    const category = await createCategory(
+      db,
+      userId,
+      categories,
+      suggestion.create,
+    );
+    return { category, created: String(category.data.name) };
+  }
+  return {};
 }
 
 const sourceTag = (source: IngestSource) => `ingest:source:${source}`;
@@ -384,6 +531,7 @@ export async function ingestPayment(
   db: SupabaseClient,
   userId: string,
   input: PaymentInput,
+  options: IngestOptions = {},
 ): Promise<IngestResult> {
   if (await isAlreadyProcessed(db, userId, input.source, input.externalId)) {
     return { status: "duplicate", summary: "Already processed" };
@@ -428,9 +576,18 @@ export async function ingestPayment(
       tags.add(sourceTag(input.source));
       const patched: Json = { ...tx, extraTags: [...tags] };
       if (!tx.title && input.merchant) patched.title = input.merchant;
+      let created: string | undefined;
       if (!tx.categoryUuid) {
-        const category = resolveCategory(categories, settings, input);
-        if (category) patched.categoryUuid = category.uuid;
+        const choice = await chooseCategory(
+          db,
+          userId,
+          categories,
+          settings,
+          input,
+          options,
+        );
+        if (choice.category) patched.categoryUuid = choice.category.uuid;
+        created = choice.created;
       }
 
       const { error } = await db
@@ -447,12 +604,20 @@ export async function ingestPayment(
         summary: `${label}: matched existing "${
           tx.title ?? ""
         }" (${signedAmount})`,
+        ...(created ? { createdCategory: created } : {}),
       };
       await recordEvent(db, userId, input, result);
       return result;
     }
 
-    const category = resolveCategory(categories, settings, input);
+    const { category, created } = await chooseCategory(
+      db,
+      userId,
+      categories,
+      settings,
+      input,
+      options,
+    );
     const notes: string[] = [];
     if (input.notes) notes.push(input.notes);
     notes.push(`_Imported automatically from ${label}_`);
@@ -500,7 +665,10 @@ export async function ingestPayment(
       status: "imported",
       transactionUuid: uuid,
       summary:
-        `${label}: ${transaction.title} ${signedAmount} ${accountCurrency} → ${account.data.name}`,
+        `${label}: ${transaction.title} ${signedAmount} ${accountCurrency} → ${account.data.name}` +
+        (category ? ` · ${category.data.name}` : "") +
+        (created ? " (new category)" : ""),
+      ...(created ? { createdCategory: created } : {}),
     };
     await recordEvent(db, userId, input, result);
     return result;

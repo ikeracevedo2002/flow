@@ -18,6 +18,9 @@ enum ReceiptScanStatus {
   /// The user has no OpenCode Go API key saved.
   noApiKey,
 
+  /// The user turned off "Create transactions" in the AI settings.
+  disabled,
+
   error,
 }
 
@@ -34,7 +37,11 @@ class ReceiptScanResult {
   /// Server message, in English; shown for errors.
   final String? summary;
 
+  /// Category the AI created for this purchase, if any.
+  final String? createdCategory;
+
   const ReceiptScanResult({
+    this.createdCategory,
     required this.status,
     this.total,
     this.currency,
@@ -54,6 +61,7 @@ class ReceiptScanResult {
     return ReceiptScanResult(
       status: switch (json) {
         {"error": "no_api_key"} => ReceiptScanStatus.noApiKey,
+        {"error": "capability_disabled"} => ReceiptScanStatus.disabled,
         {"status": "imported"} => ReceiptScanStatus.imported,
         {"status": "duplicate"} => ReceiptScanStatus.duplicate,
         {"status": "ignored"} => ReceiptScanStatus.ignored,
@@ -64,6 +72,7 @@ class ReceiptScanResult {
       merchant: text("merchant"),
       date: text("date"),
       summary: json["summary"] as String? ?? json["error"] as String?,
+      createdCategory: json["createdCategory"] as String?,
     );
   }
 }
