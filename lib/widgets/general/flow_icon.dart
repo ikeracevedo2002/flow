@@ -17,7 +17,7 @@ class FlowIcon extends StatelessWidget {
 
   final bool plated;
 
-  /// Defaults to theme secondary color
+  /// Defaults to the theme's primary container color.
   final Color? plateColor;
 
   final FlowColorScheme? colorScheme;
@@ -59,8 +59,8 @@ class FlowIcon extends StatelessWidget {
 
     final Color plateColor =
         this.plateColor ??
-        colorScheme?.secondary ??
-        context.colorScheme.secondary;
+        colorScheme?.colorScheme.primaryContainer ??
+        context.colorScheme.primaryContainer;
 
     return Surface(
       builder: (BuildContext context) => InkWell(
@@ -123,7 +123,7 @@ class FlowIcon extends StatelessWidget {
               style: TextStyle(
                 overflow: TextOverflow.visible,
                 fontWeight: FontWeight.w500,
-                fontFamily: "Poppins",
+                fontFamily: ThemeFactory.fontFamily,
                 fontSize: size * 0.75,
                 height: 1.0,
                 inherit: false,

@@ -131,13 +131,15 @@ class _TransactionListDateHeaderState extends State<TransactionListDateHeader> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   DefaultTextStyle(
-                    style: context.textTheme.headlineSmall!,
+                    style: context.textTheme.titleMedium!.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
                     child: title,
                   ),
                   MoneyTextBuilder(
                     builder: (context, formattedSum, originalSum) => RichText(
                       text: TextSpan(
-                        style: context.textTheme.labelMedium,
+                        style: context.textTheme.labelMedium?.semi(context),
                         children: [
                           TextSpan(
                             text: "$formattedSum$exclamation",

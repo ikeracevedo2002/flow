@@ -12,6 +12,7 @@ import "package:flow/theme/theme.dart";
 import "package:flow/utils/utils.dart";
 import "package:flow/widgets/general/button.dart";
 import "package:flow/widgets/general/list_header.dart";
+import "package:flow/widgets/general/list_section.dart";
 import "package:flow/widgets/general/spinner.dart";
 import "package:flow/widgets/home/preferences/profile_card.dart";
 import "package:flutter/material.dart";
@@ -42,103 +43,115 @@ class _ProfileTabState extends State<ProfileTab> {
           const SizedBox(height: 24.0),
           const Center(child: ProfileCard()),
           const SizedBox(height: 24.0),
-          ListTile(
-            title: Text("tabs.stats.insights".t(context)),
-            leading: const Icon(Symbols.insights_rounded),
-            trailing: LocalPreferences().openedInsightsIndex.get()
-                ? null
-                : Badge(
-                    label: Text("general.new".t(context)),
-                    backgroundColor: context.colorScheme.primary,
-                    textColor: context.colorScheme.onPrimary,
-                  ),
-            onTap: () {
-              final entry = LocalPreferences().openedInsightsIndex;
-              if (!entry.get()) {
-                entry.set(true);
-                setState(() {});
-              }
-              context.push("/stats/insights");
-            },
+          ListSection(
+            children: [
+              ListTile(
+                title: Text("tabs.stats.insights".t(context)),
+                leading: const Icon(Symbols.insights_rounded),
+                trailing: LocalPreferences().openedInsightsIndex.get()
+                    ? null
+                    : Badge(
+                        label: Text("general.new".t(context)),
+                        backgroundColor: context.colorScheme.primary,
+                        textColor: context.colorScheme.onPrimary,
+                      ),
+                onTap: () {
+                  final entry = LocalPreferences().openedInsightsIndex;
+                  if (!entry.get()) {
+                    entry.set(true);
+                    setState(() {});
+                  }
+                  context.push("/stats/insights");
+                },
+              ),
+              ListTile(
+                title: Text("accounts".t(context)),
+                leading: const Icon(Symbols.wallet_rounded),
+                onTap: () => context.push("/accounts"),
+              ),
+              ListTile(
+                title: Text("categories".t(context)),
+                leading: const Icon(Symbols.category_rounded),
+                onTap: () => context.push("/categories"),
+              ),
+              // ListTile(
+              //   title: Text("budgets".t(context)),
+              //   leading: const Icon(Symbols.money_bag_rounded),
+              //   onTap: () => context.push("/budgets"),
+              // ),
+              // ListTile(
+              //   title: Text("goals".t(context)),
+              //   leading: const Icon(Symbols.savings_rounded),
+              //   onTap: () => context.push("/goals"),
+              // ),
+              ListTile(
+                title: Text("transaction.tags".t(context)),
+                leading: const Icon(Symbols.style_rounded),
+                onTap: () => context.push("/transactionTags"),
+              ),
+              ListTile(
+                title: Text("preferences.transactions.pending".t(context)),
+                leading: const Icon(Symbols.search_activity_rounded),
+                onTap: () => context.push("/transactions/pending"),
+              ),
+            ],
           ),
-          ListTile(
-            title: Text("accounts".t(context)),
-            leading: const Icon(Symbols.wallet_rounded),
-            onTap: () => context.push("/accounts"),
+          const SizedBox(height: 28.0),
+          ListSection(
+            title: "tabs.profile.community".t(context),
+            children: [
+              ListTile(
+                title: Text("tabs.profile.support".t(context)),
+                leading: const Icon(Symbols.favorite_rounded),
+                onTap: () => context.push("/support"),
+              ),
+              ListTile(
+                title: Text("contributors".t(context)),
+                leading: const Icon(Symbols.groups_rounded),
+                onTap: () => context.push("/community/contributors"),
+              ),
+              ListTile(
+                title: Text("tabs.profile.recommend".t(context)),
+                leading: const Icon(Symbols.share_rounded),
+                onTap: () => context.showUriShareSheet(uri: website),
+              ),
+              // ListTile(
+              //   title: Text("tabs.profile.guide".t(context)),
+              //   leading: const Icon(Symbols.book_2_rounded),
+              //   onTap: () => openUrl(guideUrl),
+              // ),
+              ListTile(
+                title: Text("visitGitHubRepo".t(context)),
+                leading: const Icon(SimpleIcons.github),
+                onTap: () => openUrl(flowGitHubRepoLink),
+              ),
+            ],
           ),
-          ListTile(
-            title: Text("categories".t(context)),
-            leading: const Icon(Symbols.category_rounded),
-            onTap: () => context.push("/categories"),
-          ),
-          // ListTile(
-          //   title: Text("budgets".t(context)),
-          //   leading: const Icon(Symbols.money_bag_rounded),
-          //   onTap: () => context.push("/budgets"),
-          // ),
-          // ListTile(
-          //   title: Text("goals".t(context)),
-          //   leading: const Icon(Symbols.savings_rounded),
-          //   onTap: () => context.push("/goals"),
-          // ),
-          ListTile(
-            title: Text("transaction.tags".t(context)),
-            leading: const Icon(Symbols.style_rounded),
-            onTap: () => context.push("/transactionTags"),
-          ),
-          ListTile(
-            title: Text("preferences.transactions.pending".t(context)),
-            leading: const Icon(Symbols.search_activity_rounded),
-            onTap: () => context.push("/transactions/pending"),
-          ),
-          const SizedBox(height: 32.0),
-          ListHeader("tabs.profile.community".t(context)),
-          ListTile(
-            title: Text("tabs.profile.support".t(context)),
-            leading: const Icon(Symbols.favorite_rounded),
-            onTap: () => context.push("/support"),
-          ),
-          ListTile(
-            title: Text("contributors".t(context)),
-            leading: const Icon(Symbols.groups_rounded),
-            onTap: () => context.push("/community/contributors"),
-          ),
-          ListTile(
-            title: Text("tabs.profile.recommend".t(context)),
-            leading: const Icon(Symbols.share_rounded),
-            onTap: () => context.showUriShareSheet(uri: website),
-          ),
-          // ListTile(
-          //   title: Text("tabs.profile.guide".t(context)),
-          //   leading: const Icon(Symbols.book_2_rounded),
-          //   onTap: () => openUrl(guideUrl),
-          // ),
-          ListTile(
-            title: Text("visitGitHubRepo".t(context)),
-            leading: const Icon(SimpleIcons.github),
-            onTap: () => openUrl(flowGitHubRepoLink),
-          ),
-          const SizedBox(height: 32.0),
-          ListHeader("tabs.profile.other".t(context)),
-          ListTile(
-            title: Text("transaction.deleted".t(context)),
-            leading: const Icon(Symbols.delete_rounded),
-            onTap: () => context.push("/transactions/deleted"),
-          ),
-          ListTile(
-            title: Text("tabs.profile.backup".t(context)),
-            leading: const Icon(Symbols.hard_drive_rounded),
-            onTap: () => context.push("/exportOptions"),
-          ),
-          ListTile(
-            title: Text("tabs.profile.import".t(context)),
-            leading: const Icon(Symbols.restore_page_rounded),
-            onTap: () => context.push("/import"),
-          ),
-          ListTile(
-            title: Text("tabs.profile.preferences".t(context)),
-            leading: const Icon(Symbols.settings_rounded),
-            onTap: () => context.push("/preferences"),
+          const SizedBox(height: 28.0),
+          ListSection(
+            title: "tabs.profile.other".t(context),
+            children: [
+              ListTile(
+                title: Text("transaction.deleted".t(context)),
+                leading: const Icon(Symbols.delete_rounded),
+                onTap: () => context.push("/transactions/deleted"),
+              ),
+              ListTile(
+                title: Text("tabs.profile.backup".t(context)),
+                leading: const Icon(Symbols.hard_drive_rounded),
+                onTap: () => context.push("/exportOptions"),
+              ),
+              ListTile(
+                title: Text("tabs.profile.import".t(context)),
+                leading: const Icon(Symbols.restore_page_rounded),
+                onTap: () => context.push("/import"),
+              ),
+              ListTile(
+                title: Text("tabs.profile.preferences".t(context)),
+                leading: const Icon(Symbols.settings_rounded),
+                onTap: () => context.push("/preferences"),
+              ),
+            ],
           ),
           if (flowDebugMode) ...[
             const SizedBox(height: 32.0),

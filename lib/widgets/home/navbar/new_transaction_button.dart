@@ -96,25 +96,22 @@ class _NewTransactionButtonState extends State<NewTransactionButton>
                 ),
               )
               .toList(),
-          child: Material(
-            color: navbarTheme.transactionButtonBackgroundColor,
-            shape: RoundedRectangleBorder(borderRadius: .circular(32.0)),
-            child: Padding(
-              padding: const EdgeInsets.all(20.0),
-              child: AnimatedBuilder(
-                animation: _bounceAnimation,
-                builder: (context, child) {
-                  return Transform.rotate(
-                    angle: _bounceAnimation.value,
-                    child: child,
-                  );
-                },
-                child: Icon(
-                  Symbols.add_rounded,
-                  fill: 0.0,
-                  color: navbarTheme.transactionButtonForegroundColor,
-                  weight: 600.0,
-                ),
+          child: _AddButtonFace(
+            background: navbarTheme.transactionButtonBackgroundColor,
+            child: AnimatedBuilder(
+              animation: _bounceAnimation,
+              builder: (context, child) {
+                return Transform.rotate(
+                  angle: _bounceAnimation.value,
+                  child: child,
+                );
+              },
+              child: Icon(
+                Symbols.add_rounded,
+                fill: 0.0,
+                size: 28.0,
+                color: navbarTheme.transactionButtonForegroundColor,
+                weight: 700.0,
               ),
             ),
           ),
@@ -129,5 +126,41 @@ class _NewTransactionButtonState extends State<NewTransactionButton>
     } else {
       _animationController.reverse();
     }
+  }
+}
+
+/// The glowing squircle drawn behind the "add" icon.
+class _AddButtonFace extends StatelessWidget {
+  final Color background;
+  final Widget child;
+
+  const _AddButtonFace({required this.background, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final FlowSurfaces surfaces = Theme.of(context).extension<FlowSurfaces>()!;
+    final Color highlight = Color.lerp(
+      background,
+      const Color(0xFFFFFFFF),
+      0.22,
+    )!;
+
+    return Container(
+      width: 60.0,
+      height: 60.0,
+      alignment: Alignment.center,
+      decoration: ShapeDecoration(
+        shape: const RoundedSuperellipseBorder(
+          borderRadius: .all(Radius.circular(22.0)),
+        ),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [highlight, background],
+        ),
+        shadows: surfaces.glow(background),
+      ),
+      child: child,
+    );
   }
 }

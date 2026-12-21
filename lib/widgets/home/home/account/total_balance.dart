@@ -60,21 +60,23 @@ class _TotalBalanceState extends State<TotalBalance> {
             : primaryCurrencyTotalBalance;
 
         return Padding(
-          padding: EdgeInsets.only(left: 12.0),
+          padding: const EdgeInsetsDirectional.only(start: 4.0, top: 8.0),
           child: Column(
             crossAxisAlignment: .start,
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                "tabs.home.totalBalance".t(context),
-                style: context.textTheme.bodyLarge,
+                "tabs.home.totalBalance".t(context).toUpperCase(),
+                style: context.textTheme.labelMedium
+                    ?.semi(context)
+                    .copyWith(letterSpacing: 1.2),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
               Flexible(
                 child: MoneyText(
                   value,
-                  style: context.textTheme.displayMedium,
+                  style: context.textTheme.displayLarge,
                   initiallyAbbreviated: initiallyAbbreviated,
                   tapToToggleAbbreviation: true,
                 ),

@@ -351,26 +351,17 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
               //   Text("transactions.count".t(context, transactions.length)),
               //   const SizedBox(height: 4.0),
               // ],
-              SizedBox(height: 8.0),
+              SizedBox(height: 12.0),
               FlowCards(
                 totalExpense: combinedFlow.totalExpense,
                 totalIncome: combinedFlow.totalIncome,
-              ),
-              SizedBox(height: 8.0),
-              Align(
-                alignment: AlignmentDirectional.topStart,
-                child: Text(
-                  [
-                    combinedFlow.totalFlow.formatMoney(compact: true),
-                    "transactions.count".t(
-                      context,
-                      transactions.renderableCount,
-                    ),
-                  ].join(" • "),
-                  style: context.textTheme.bodyMedium?.semi(context),
+                totalFlow: combinedFlow.totalFlow,
+                caption: "transactions.count".t(
+                  context,
+                  transactions.renderableCount,
                 ),
               ),
-              SizedBox(height: 4.0),
+              SizedBox(height: 12.0),
             ],
           ),
           controller: widget.scrollController,

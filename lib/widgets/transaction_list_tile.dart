@@ -221,7 +221,10 @@ class TransactionListTile extends StatelessWidget {
                               ],
                               TextSpan(text: resolvedTitle),
                             ],
-                            style: context.textTheme.bodyMedium,
+                            style: context.textTheme.bodyLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              height: 1.3,
+                            ),
                           ),
                           maxLines: 3,
                           overflow: TextOverflow.ellipsis,
@@ -378,7 +381,7 @@ class TransactionListTile extends StatelessWidget {
       plated: true,
       fill: transaction.category.target != null ? 1.0 : 0.0,
       color: colorScheme?.primary,
-      plateColor: colorScheme?.secondary,
+      plateColor: colorScheme?.colorScheme.primaryContainer,
     );
   }
 
@@ -443,4 +446,3 @@ class TransactionListTile extends StatelessWidget {
     ),
   );
 }
-

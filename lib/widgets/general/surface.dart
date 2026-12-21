@@ -1,5 +1,12 @@
+import "package:flow/theme/theme.dart";
 import "package:flutter/material.dart";
 
+/// A card-like container that is the base for most tiles in Flow.
+///
+/// By default it paints the theme's card fill with a hairline outline and the
+/// layered [FlowSurfaces.shadows], so it looks lifted off the page. When a
+/// custom [color] is given (for example, icon plates) the surface is drawn
+/// flat unless [lifted] says otherwise.
 class Surface extends StatelessWidget {
   final Color? color;
   final Color? shadowColor;
@@ -12,6 +19,11 @@ class Surface extends StatelessWidget {
   final bool semanticContainer;
   final WidgetBuilder builder;
 
+  /// Whether to draw the hairline outline and layered shadow.
+  ///
+  /// Defaults to `true` when [color] is `null`, otherwise `false`.
+  final bool? lifted;
+
   final Color? iconColor;
 
   const Surface({
@@ -21,8 +33,9 @@ class Surface extends StatelessWidget {
     this.surfaceTintColor,
     this.iconColor,
     this.clipBehavior,
+    this.lifted,
     this.shape = const RoundedRectangleBorder(
-      borderRadius: .all(Radius.circular(16.0)),
+      borderRadius: .all(Radius.circular(FlowRadii.large)),
     ),
     this.elevation = 0.0,
     this.margin = EdgeInsets.zero,
@@ -33,31 +46,75 @@ class Surface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final parentTheme = Theme.of(context);
+    final ThemeData parentTheme = Theme.of(context);
+    final FlowSurfaces? surfaces = parentTheme.extension<FlowSurfaces>();
+    final bool isLifted = (lifted ?? color == null) && surfaces != null;
 
-    return Theme(
+    final Color foreground = color == null
+        ? parentTheme.colorScheme.onSurface
+        : parentTheme.colorScheme.onSecondary;
+
+    final ShapeBorder effectiveShape = _resolveShape(
+      isLifted ? surfaces.border : null,
+    );
+
+    final Widget card = Theme(
       data: parentTheme.copyWith(
         textTheme: parentTheme.textTheme.apply(
-          bodyColor: parentTheme.colorScheme.onSecondary,
-          displayColor: parentTheme.colorScheme.onSecondary,
-          decorationColor: parentTheme.colorScheme.onSecondary,
+          bodyColor: foreground,
+          displayColor: foreground,
+          decorationColor: foreground,
         ),
         iconTheme: parentTheme.iconTheme.copyWith(
-          color: iconColor ?? parentTheme.colorScheme.onSecondary,
+          color: iconColor ?? foreground,
         ),
       ),
       child: Card(
-        color: color,
+        color: color ?? surfaces?.card,
         shadowColor: shadowColor,
-        surfaceTintColor: surfaceTintColor,
+        surfaceTintColor: surfaceTintColor ?? kTransparent,
         elevation: elevation,
-        shape: shape,
+        shape: effectiveShape,
         borderOnForeground: borderOnForeground,
         clipBehavior: clipBehavior,
-        margin: margin,
+        margin: EdgeInsets.zero,
         semanticContainer: semanticContainer,
         child: Builder(builder: builder),
       ),
     );
+
+    final Widget decorated = isLifted
+        ? DecoratedBox(
+            decoration: ShapeDecoration(
+              shape: effectiveShape,
+              shadows: surfaces.shadows,
+            ),
+            child: card,
+          )
+        : card;
+
+    if (margin == null || margin == EdgeInsets.zero) return decorated;
+
+    return Padding(padding: margin!, child: decorated);
+  }
+
+  /// Adds a hairline [border] to rounded shapes that don't define their own.
+  ShapeBorder _resolveShape(Color? border) {
+    final ShapeBorder base =
+        shape ??
+        const RoundedRectangleBorder(
+          borderRadius: .all(Radius.circular(FlowRadii.large)),
+        );
+
+    if (border == null) return base;
+
+    return switch (base) {
+      RoundedRectangleBorder(side: BorderSide(style: BorderStyle.none)) =>
+        base.copyWith(side: BorderSide(color: border)),
+      StadiumBorder(side: BorderSide(style: BorderStyle.none)) => base.copyWith(
+        side: BorderSide(color: border),
+      ),
+      _ => base,
+    };
   }
 }

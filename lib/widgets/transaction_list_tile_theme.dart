@@ -68,13 +68,13 @@ class TransactionListTileThemeData {
 
   static const TransactionListTileThemeData fallback =
       TransactionListTileThemeData(
-        padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0),
+        padding: EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
         useCategoryNameForUntitledTransactions: true,
         useAccountIconForLeading: false,
         showExternalSource: true,
         showCategory: false,
-        spacing: 8.0,
-        titleSpacing: 0.0,
+        spacing: 12.0,
+        titleSpacing: 2.0,
       );
 
   TransactionListTileThemeData merge(TransactionListTileThemeData? other) =>

@@ -68,16 +68,57 @@ class FlowColorScheme {
     final defaultBase = (isDark ? _defaultDarkBase : _defaultLightBase);
 
     colorScheme = defaultBase.copyWith(
-      surface: surface,
+      // Light pages get a whisper of the brand color so white cards stand out.
+      surface: isDark ? surface : _mix(surface, primary, 0.03),
       onSurface: onSurface,
+      onSurfaceVariant: customColors.semi,
       primary: primary,
       onPrimary: onPrimary,
       secondary: secondary,
       onSecondary: onSecondary,
       error: error ?? defaultBase.error,
       onError: onError ?? defaultBase.onError,
+      outline: onSurface.withAlpha(0x33),
       outlineVariant: customColors.semi,
+      surfaceTint: primary,
+      shadow: const Color(0xFF000000),
+      scrim: const Color(0xFF000000),
+      inverseSurface: onSurface,
+      onInverseSurface: surface,
+      inversePrimary: primary,
+      primaryContainer: _primaryContainer,
+      onPrimaryContainer: isDark ? primary : _mix(primary, _black, 0.35),
+      surfaceContainerLowest: _container(-1),
+      surfaceContainerLow: _container(0),
+      surfaceContainer: _container(1),
+      surfaceContainerHigh: _container(2),
+      surfaceContainerHighest: _container(3),
     );
+  }
+
+  static const Color _black = Color(0xFF000000);
+  static const Color _white = Color(0xFFFFFFFF);
+
+  static Color _mix(Color a, Color b, double t) => Color.lerp(a, b, t)!;
+
+  Color get _primaryContainer =>
+      isDark ? _mix(surface, primary, 0.2) : _mix(_white, primary, 0.12);
+
+  /// Builds a tonal surface ladder from [surface], gently tinted by [primary].
+  ///
+  /// Level `-1` is the most recessed tone. In dark themes higher levels get
+  /// lighter, so stacked cards read as lifted; in light themes the lowest level
+  /// is near-white paper that sits on top of the tinted page.
+  Color _container(int level) {
+    if (isDark) {
+      if (level < 0) return _mix(surface, _black, 0.4);
+      final double lift = 0.035 + level * 0.03;
+      return _mix(_mix(surface, onSurface, lift), primary, 0.02 + level * 0.01);
+    }
+
+    if (level < 0) return _mix(_white, primary, 0.01);
+    final double depth = 0.02 + level * 0.025;
+    return _mix(_mix(surface, onSurface, depth), primary, 0.02 + level * 0.01);
   }
 
   FlowColorScheme copyWith({

@@ -1,8 +1,8 @@
+import "package:flow/data/money.dart";
 import "package:flow/data/multi_currency_flow.dart";
 import "package:flow/entity/account.dart";
 import "package:flow/entity/transaction.dart";
 import "package:flow/l10n/extensions.dart";
-import "package:flow/l10n/named_enum.dart";
 import "package:flow/objectbox/actions.dart";
 import "package:flow/theme/theme.dart";
 import "package:flow/utils/optional.dart";
@@ -69,90 +69,43 @@ class AccountCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Row(
+                spacing: 14.0,
                 children: [
                   FlowIcon(
                     account.icon,
-                    size: 60.0,
+                    size: 28.0,
+                    plated: true,
+                    platePadding: const EdgeInsets.all(12.0),
                     colorScheme: account.colorScheme,
                   ),
-                  const SizedBox(width: 8.0),
-                  Column(
-                    crossAxisAlignment: .start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      RichText(
-                        text: TextSpan(
-                          children: [
-                            if (primary)
-                              WidgetSpan(
-                                alignment: .middle,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(right: 4.0),
-                                  child: Icon(
-                                    Symbols.star_rounded,
-                                    size:
-                                        context.textTheme.titleSmall?.fontSize,
-                                    color: context.colorScheme.primary,
-                                  ),
-                                ),
-                              ),
-                            TextSpan(
-                              text:
-                                  account.name +
-                                  (account.archived
-                                      ? " (${"account.archived".t(context)})"
-                                      : ""),
-                            ),
-                          ],
-                          style: context.textTheme.titleSmall,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: .start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _AccountName(
+                          name:
+                              account.name +
+                              (account.archived
+                                  ? " (${"account.archived".t(context)})"
+                                  : ""),
+                          primary: primary,
                         ),
-                      ),
-
-                      MoneyText(
-                        account.balance,
-                        style: context.textTheme.displaySmall,
-                      ),
-                    ],
+                        MoneyText(
+                          account.balance,
+                          style: context.textTheme.displaySmall,
+                          autoSize: true,
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
               if (!account.archived) ...[
-                const SizedBox(height: 16.0),
-                Text(
-                  "account.thisMonth".t(context),
-                  style: context.textTheme.bodyLarge,
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        TransactionType.income.localizedNameContext(context),
-                        style: context.textTheme.labelSmall?.semi(context),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        TransactionType.expense.localizedNameContext(context),
-                        style: context.textTheme.labelSmall?.semi(context),
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: MoneyText(
-                        flow.getIncomeByCurrency(account.currency),
-                        style: context.textTheme.bodyLarge,
-                      ),
-                    ),
-                    Expanded(
-                      child: MoneyText(
-                        flow.getExpenseByCurrency(account.currency),
-                        style: context.textTheme.bodyLarge,
-                      ),
-                    ),
-                  ],
+                const SizedBox(height: 14.0),
+                _MonthSummary(
+                  income: flow.getIncomeByCurrency(account.currency),
+                  expense: flow.getExpenseByCurrency(account.currency),
                 ),
               ],
             ],
@@ -196,6 +149,98 @@ class AccountCard extends StatelessWidget {
           isDefaultAction: true,
           trailingIcon: Symbols.list_rounded,
           child: Text("account.transactions".t(context)),
+        ),
+      ],
+    );
+  }
+}
+
+/// Account name, prefixed with a star for the primary account.
+class _AccountName extends StatelessWidget {
+  final String name;
+  final bool primary;
+
+  const _AccountName({required this.name, required this.primary});
+
+  @override
+  Widget build(BuildContext context) {
+    final TextStyle? style = context.textTheme.labelLarge?.semi(context);
+
+    return RichText(
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      text: TextSpan(
+        style: style,
+        children: [
+          if (primary)
+            WidgetSpan(
+              alignment: .middle,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(end: 4.0),
+                child: Icon(
+                  Symbols.star_rounded,
+                  size: style?.fontSize,
+                  color: context.colorScheme.primary,
+                ),
+              ),
+            ),
+          TextSpan(text: name),
+        ],
+      ),
+    );
+  }
+}
+
+/// Inset strip with this month's income and expense for an account.
+class _MonthSummary extends StatelessWidget {
+  final Money income;
+  final Money expense;
+
+  const _MonthSummary({required this.income, required this.expense});
+
+  @override
+  Widget build(BuildContext context) {
+    final FlowSurfaces surfaces = Theme.of(context).extension<FlowSurfaces>()!;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14.0, vertical: 10.0),
+      decoration: BoxDecoration(
+        color: surfaces.cardInset,
+        borderRadius: .circular(FlowRadii.medium),
+      ),
+      child: Column(
+        crossAxisAlignment: .start,
+        spacing: 6.0,
+        children: [
+          Text(
+            "account.thisMonth".t(context),
+            style: context.textTheme.labelSmall?.semi(context),
+          ),
+          Row(
+            spacing: 12.0,
+            children: [
+              Expanded(child: _entry(context, TransactionType.income, income)),
+              Expanded(
+                child: _entry(context, TransactionType.expense, expense),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _entry(BuildContext context, TransactionType type, Money amount) {
+    return Row(
+      spacing: 6.0,
+      children: [
+        Icon(type.icon, size: 16.0, color: type.color(context)),
+        Flexible(
+          child: MoneyText(
+            amount,
+            style: context.textTheme.labelLarge,
+            autoSize: true,
+          ),
         ),
       ],
     );

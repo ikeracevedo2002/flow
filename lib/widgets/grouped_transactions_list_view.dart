@@ -167,6 +167,10 @@ class _GroupedTransactionsListViewState
 
     final EdgeInsets headerPadding =
         widget.groupHeaderPadding ??
+        const EdgeInsets.fromLTRB(16.0, 20.0, 16.0, 6.0);
+    final EdgeInsets mainHeaderPadding =
+        widget.mainHeaderPadding ??
+        widget.groupHeaderPadding ??
         const EdgeInsets.symmetric(horizontal: 16.0, vertical: 4.0);
 
     Widget itemBuilder(BuildContext context, int index) =>
@@ -177,9 +181,7 @@ class _GroupedTransactionsListViewState
           ),
           (Widget header) => Padding(
             key: ValueKey("header-$index-${header.hashCode}"),
-            padding: index == 0
-                ? (widget.mainHeaderPadding ?? headerPadding)
-                : headerPadding,
+            padding: index == 0 ? mainHeaderPadding : headerPadding,
             child: header,
           ),
           (Transaction transaction) => ReorderableDelayedDragStartListener(

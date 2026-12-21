@@ -22,7 +22,10 @@ class TransactionSubtitle extends StatelessWidget {
         children: textDirection == TextDirection.ltr
             ? orderedComponents
             : orderedComponents.reversed.toList(),
-        style: Theme.of(context).textTheme.labelSmall,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     );
   }

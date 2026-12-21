@@ -41,7 +41,7 @@ class GroupListTile extends StatelessWidget {
               iconData,
               plated: true,
               color: colorScheme?.primary,
-              plateColor: colorScheme?.secondary,
+              plateColor: colorScheme?.colorScheme.primaryContainer,
             ),
             Expanded(
               child: Column(
