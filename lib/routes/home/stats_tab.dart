@@ -1,3 +1,4 @@
+import "package:flow/widgets/general/adaptive_layout.dart";
 import "package:flow/widgets/general/content_width.dart";
 import "package:flow/widgets/general/frame.dart";
 import "package:flow/widgets/home/stats/bento/analytics_bento.dart";
@@ -25,6 +26,7 @@ class _StatsTabState extends State<StatsTab>
         SafeArea(
           bottom: false,
           child: ContentWidth(
+            maxWidth: _maxWidth(context),
             child: Frame.standalone(
               child: TimeRangeSelector(
                 initialValue: range,
@@ -38,12 +40,13 @@ class _StatsTabState extends State<StatsTab>
             child: SafeArea(
               top: false,
               child: ContentWidth(
+                maxWidth: _maxWidth(context),
                 child: Column(
                   crossAxisAlignment: .start,
                   children: [
                     const SizedBox(height: 16.0),
                     AnalyticsBento(range: range),
-                    const SizedBox(height: 96.0),
+                    SizedBox(height: context.isDesktopLayout ? 24.0 : 96.0),
                   ],
                 ),
               ),
@@ -53,6 +56,10 @@ class _StatsTabState extends State<StatsTab>
       ],
     );
   }
+
+  /// Wider on desktop so the bento can split into two columns.
+  double _maxWidth(BuildContext context) =>
+      context.isDesktopLayout ? 1200.0 : kMaxContentWidth;
 
   void updateRange(TimeRange value) {
     range = value;

@@ -1,11 +1,13 @@
 import "dart:math" as math;
 
+import "package:flow/theme/flow_surfaces.dart";
+import "package:flow/widgets/general/adaptive_layout.dart";
 import "package:flutter/material.dart";
 
 /// Widest a column of content may grow before it is centered.
 ///
-/// Flow is laid out like a phone app; on desktop and tablet windows this keeps
-/// cards and rows at a readable width instead of stretching edge to edge.
+/// Used for single-column content on tablets and narrow desktop windows so
+/// cards and rows keep a readable width instead of stretching edge to edge.
 const double kMaxContentWidth = 640.0;
 
 /// Centers [child] and caps its width at [maxWidth].
@@ -117,21 +119,66 @@ class ContentWidthPageTransitionsBuilder extends PageTransitionsBuilder {
   }
 }
 
-/// Paints the page background across the whole window, with the page itself
-/// centered on top, so the route underneath doesn't show in the margins.
+/// Paints a background across the whole window, so the route underneath
+/// doesn't show in the margins, with the page centered on top.
+///
+/// In the desktop layout the page is drawn as a floating rounded panel over
+/// a recessed backdrop, like a document window.
 class _CenteredPage extends StatelessWidget {
   final Widget child;
 
   const _CenteredPage({required this.child});
 
+  static const double _panelMaxWidth = 760.0;
+
   @override
   Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final FlowSurfaces? surfaces = theme.extension<FlowSurfaces>();
+
+    if (!context.isDesktopLayout || surfaces == null) {
+      return ColoredBox(
+        color: theme.scaffoldBackgroundColor,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
+            child: child,
+          ),
+        ),
+      );
+    }
+
+    final BorderRadius radius = BorderRadius.circular(FlowRadii.extraLarge);
+
     return ColoredBox(
-      color: Theme.of(context).scaffoldBackgroundColor,
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
-          child: child,
+      color: surfaces.isDark
+          ? theme.colorScheme.surfaceContainerLowest
+          : theme.colorScheme.surfaceContainerHigh,
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 20.0),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: _panelMaxWidth),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  boxShadow: surfaces.floatingShadows,
+                ),
+                child: ClipRRect(
+                  borderRadius: radius,
+                  child: DecoratedBox(
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                      borderRadius: radius,
+                      border: Border.all(color: surfaces.border),
+                    ),
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

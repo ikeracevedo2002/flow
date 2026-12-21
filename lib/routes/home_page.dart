@@ -15,7 +15,9 @@ import "package:flow/services/notifications.dart";
 import "package:flow/theme/theme.dart";
 import "package:flow/utils/shortcut.dart";
 import "package:flow/widgets/external_toasts_handler.dart";
+import "package:flow/widgets/general/adaptive_layout.dart";
 import "package:flow/widgets/general/frame.dart";
+import "package:flow/widgets/home/desktop_sidebar.dart";
 import "package:flow/widgets/home/navbar.dart";
 import "package:flow/widgets/home/navbar/new_transaction_button.dart";
 import "package:flutter/material.dart" hide Flow;
@@ -150,53 +152,78 @@ class HomePageState extends State<HomePage>
           autofocus: true,
           child: PieCanvas(
             theme: context.pieTheme,
-            child: Stack(
-              children: [
-                Scaffold(
-                  body: TabBarView(
-                    controller: _tabController,
-                    children: [
-                      HomeTab(scrollController: _homeTabScrollController),
-                      const StatsTab(),
-                      const SafeArea(child: AccountsTab()),
-                      const SafeArea(child: ProfileTab()),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  bottom: 16.0,
-                  left: 0.0,
-                  right: 0.0,
-                  child: SafeArea(
-                    child: IgnorePointer(
-                      ignoring: hideBottomNav,
-                      child: AnimatedSlide(
-                        offset: Offset(0.0, hideBottomNav ? 2.0 : 0.0),
-                        duration: const Duration(milliseconds: 100),
-                        child: Frame(
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              Navbar(
-                                onTap: (i) => _navigateTo(i),
-                                activeIndex: _currentIndex,
-                              ),
-                              NewTransactionButton(
-                                onActionTap: (type) =>
-                                    _newTransactionPage(type),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+            child: context.isDesktopLayout
+                ? _buildDesktop(context)
+                : _buildMobile(context, hideBottomNav),
           ),
         ),
       ),
+    );
+  }
+
+  Widget get _tabs => TabBarView(
+    controller: _tabController,
+    physics: context.isDesktopLayout
+        ? const NeverScrollableScrollPhysics()
+        : null,
+    children: [
+      HomeTab(scrollController: _homeTabScrollController),
+      const StatsTab(),
+      const SafeArea(child: AccountsTab()),
+      const SafeArea(child: ProfileTab()),
+    ],
+  );
+
+  /// Side navigation with the active tab filling the rest of the window.
+  Widget _buildDesktop(BuildContext context) {
+    return Scaffold(
+      body: Row(
+        children: [
+          DesktopSidebar(
+            activeIndex: _currentIndex,
+            onTabSelected: _navigateTo,
+            onNewTransaction: _newTransactionPage,
+          ),
+          Expanded(child: _tabs),
+        ],
+      ),
+    );
+  }
+
+  /// Tabs with the floating bottom bar and radial "add" button.
+  Widget _buildMobile(BuildContext context, bool hideBottomNav) {
+    return Stack(
+      children: [
+        Scaffold(body: _tabs),
+        Positioned(
+          bottom: 16.0,
+          left: 0.0,
+          right: 0.0,
+          child: SafeArea(
+            child: IgnorePointer(
+              ignoring: hideBottomNav,
+              child: AnimatedSlide(
+                offset: Offset(0.0, hideBottomNav ? 2.0 : 0.0),
+                duration: const Duration(milliseconds: 100),
+                child: Frame(
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Navbar(
+                        onTap: (i) => _navigateTo(i),
+                        activeIndex: _currentIndex,
+                      ),
+                      NewTransactionButton(
+                        onActionTap: (type) => _newTransactionPage(type),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 

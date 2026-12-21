@@ -18,12 +18,14 @@ import "package:flow/services/user_preferences.dart";
 import "package:flow/theme/helpers.dart";
 import "package:flow/utils/utils.dart";
 import "package:flow/widgets/default_transaction_filter_head.dart";
+import "package:flow/widgets/general/adaptive_layout.dart";
 import "package:flow/widgets/general/content_width.dart";
 import "package:flow/widgets/general/frame.dart";
 import "package:flow/widgets/general/pending_transactions_header.dart";
 import "package:flow/widgets/general/wavy_divider.dart";
 import "package:flow/widgets/grouped_transactions_list_view.dart";
 import "package:flow/widgets/home/greetings_bar.dart";
+import "package:flow/widgets/home/home/accounts_summary.dart";
 import "package:flow/widgets/home/home/flow_cards.dart";
 import "package:flow/widgets/home/home/no_transactions.dart";
 import "package:flow/widgets/internal_notifications/internal_notification_section.dart";
@@ -227,52 +229,105 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
     return TransactionsSelectionScope(
       controller: _selection,
       visibleTransactions: transactions,
-      child: CustomScrollView(
-        primary: true,
-        slivers: [
-          PinnedHeaderSliver(
-            child: Container(
-              color: context.colorScheme.surface,
-              child: SafeArea(
-                bottom: false,
-                child: ContentWidth(
-                  child: Column(
-                    children: [
-                      const Frame.standalone(
-                        withSurface: true,
-                        child: GreetingsBar(),
-                      ),
-                      header,
-                    ],
-                  ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final bool twoPane =
+              context.isDesktopLayout &&
+              constraints.maxWidth >= kTwoPaneBreakpoint;
+
+          final Widget list = _buildScrollView(
+            context,
+            header: header,
+            now: now,
+            transactions: transactions,
+            hasCurrent: hasCurrent,
+            isFilterModified: isFilterModified,
+            includeFlowCards: !twoPane,
+          );
+
+          if (!twoPane) return list;
+
+          return Row(
+            crossAxisAlignment: .start,
+            children: [
+              Expanded(child: list),
+              SizedBox(
+                width: 380.0,
+                child: _buildSidePanel(context, now, transactions),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildScrollView(
+    BuildContext context, {
+    required Widget header,
+    required DateTime now,
+    required List<Transaction> transactions,
+    required bool hasCurrent,
+    required bool isFilterModified,
+    required bool includeFlowCards,
+  }) {
+    final double maxWidth = includeFlowCards ? kMaxContentWidth : 820.0;
+
+    return CustomScrollView(
+      primary: true,
+      slivers: [
+        PinnedHeaderSliver(
+          child: Container(
+            color: context.colorScheme.surface,
+            child: SafeArea(
+              bottom: false,
+              child: ContentWidth(
+                maxWidth: maxWidth,
+                child: Column(
+                  children: [
+                    const Frame.standalone(
+                      withSurface: true,
+                      child: GreetingsBar(),
+                    ),
+                    header,
+                  ],
                 ),
               ),
             ),
           ),
-          switch ((transactions.length, hasCurrent)) {
-            (0, true) => SliverFillRemaining(
-              child: NoTransactions(isFilterModified: isFilterModified),
-            ),
-            (_, true) => SliverContentWidth(
-              sliver: buildGroupedList(context, now, transactions),
-            ),
-            (_, false) => const SliverFillRemaining(
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          },
-          SliverToBoxAdapter(
-            child: SafeArea(child: const SizedBox(height: 96.0)),
+        ),
+        switch ((transactions.length, hasCurrent)) {
+          (0, true) => SliverFillRemaining(
+            child: NoTransactions(isFilterModified: isFilterModified),
           ),
-        ],
-      ),
+          (_, true) => SliverContentWidth(
+            maxWidth: maxWidth,
+            sliver: buildGroupedList(
+              context,
+              now,
+              transactions,
+              includeFlowCards: includeFlowCards,
+            ),
+          ),
+          (_, false) => const SliverFillRemaining(
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        },
+        SliverToBoxAdapter(
+          child: SafeArea(
+            child: SizedBox(height: context.isDesktopLayout ? 24.0 : 96.0),
+          ),
+        ),
+      ],
     );
   }
 
   Widget buildGroupedList(
     BuildContext context,
     DateTime now,
-    List<Transaction> transactions,
-  ) {
+    List<Transaction> transactions, {
+    bool includeFlowCards = true,
+  }) {
     return ValueListenableBuilder(
       valueListenable: ExchangeRatesService().exchangeRatesCache,
       builder: (context, ratesSet, _) {
@@ -313,20 +368,11 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
         final bool shouldCombineTransferIfNeeded =
             currentFilter.accounts == null;
 
-        final String primaryCurrency = UserPreferencesService().primaryCurrency;
-
-        final SingleCurrencyFlow combinedFlow =
-            SingleCurrencyFlow(currency: primaryCurrency)..addAll(
-              transactions
-                  .where((transaction) {
-                    if (transaction.isTransfer) return false;
-                    if (transaction.transactionDate.isAfter(now)) return false;
-                    if (transaction.isPending == true) return false;
-                    return true;
-                  })
-                  .map((t) => t.money),
-              rates,
-            );
+        final SingleCurrencyFlow combinedFlow = _combinedFlow(
+          transactions,
+          now,
+          rates,
+        );
 
         return GroupedTransactionsListView(
           listType: GroupedTransactionsListViewType.sliverReorderable,
@@ -356,16 +402,10 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
               //   Text("transactions.count".t(context, transactions.length)),
               //   const SizedBox(height: 4.0),
               // ],
-              SizedBox(height: 12.0),
-              FlowCards(
-                totalExpense: combinedFlow.totalExpense,
-                totalIncome: combinedFlow.totalIncome,
-                totalFlow: combinedFlow.totalFlow,
-                caption: "transactions.count".t(
-                  context,
-                  transactions.renderableCount,
-                ),
-              ),
+              if (includeFlowCards) ...[
+                SizedBox(height: 12.0),
+                _buildFlowCards(context, combinedFlow, transactions),
+              ],
               SizedBox(height: 12.0),
             ],
           ),
@@ -389,6 +429,71 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
               range: range,
             );
           },
+        );
+      },
+    );
+  }
+
+  /// Net income and expense of settled, non-transfer [transactions], in the
+  /// primary currency.
+  SingleCurrencyFlow _combinedFlow(
+    List<Transaction> transactions,
+    DateTime now,
+    ExchangeRates? rates,
+  ) {
+    return SingleCurrencyFlow(
+      currency: UserPreferencesService().primaryCurrency,
+    )..addAll(
+      transactions
+          .where(
+            (transaction) =>
+                !transaction.isTransfer &&
+                !transaction.transactionDate.isAfter(now) &&
+                transaction.isPending != true,
+          )
+          .map((t) => t.money),
+      rates,
+    );
+  }
+
+  Widget _buildFlowCards(
+    BuildContext context,
+    SingleCurrencyFlow combinedFlow,
+    List<Transaction> transactions,
+  ) {
+    return FlowCards(
+      totalExpense: combinedFlow.totalExpense,
+      totalIncome: combinedFlow.totalIncome,
+      totalFlow: combinedFlow.totalFlow,
+      caption: "transactions.count".t(context, transactions.renderableCount),
+    );
+  }
+
+  /// Right-hand pane of the desktop layout: the cash-flow hero and accounts.
+  Widget _buildSidePanel(
+    BuildContext context,
+    DateTime now,
+    List<Transaction> transactions,
+  ) {
+    return ValueListenableBuilder(
+      valueListenable: ExchangeRatesService().exchangeRatesCache,
+      builder: (context, ratesSet, _) {
+        final ExchangeRates? rates = ratesSet?.get(
+          UserPreferencesService().primaryCurrency,
+        );
+
+        return ListView(
+          primary: false,
+          padding: const EdgeInsets.fromLTRB(8.0, 24.0, 24.0, 24.0),
+          children: [
+            _buildFlowCards(
+              context,
+              _combinedFlow(transactions, now, rates),
+              transactions,
+            ),
+            const SizedBox(height: 24.0),
+            const AccountsSummary(),
+          ],
         );
       },
     );
