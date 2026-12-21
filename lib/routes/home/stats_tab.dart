@@ -1,3 +1,4 @@
+import "package:flow/widgets/general/content_width.dart";
 import "package:flow/widgets/general/frame.dart";
 import "package:flow/widgets/home/stats/bento/analytics_bento.dart";
 import "package:flow/widgets/time_range_selector.dart";
@@ -23,10 +24,12 @@ class _StatsTabState extends State<StatsTab>
       children: [
         SafeArea(
           bottom: false,
-          child: Frame.standalone(
-            child: TimeRangeSelector(
-              initialValue: range,
-              onChanged: updateRange,
+          child: ContentWidth(
+            child: Frame.standalone(
+              child: TimeRangeSelector(
+                initialValue: range,
+                onChanged: updateRange,
+              ),
             ),
           ),
         ),
@@ -34,13 +37,15 @@ class _StatsTabState extends State<StatsTab>
           child: SingleChildScrollView(
             child: SafeArea(
               top: false,
-              child: Column(
-                crossAxisAlignment: .start,
-                children: [
-                  const SizedBox(height: 16.0),
-                  AnalyticsBento(range: range),
-                  const SizedBox(height: 96.0),
-                ],
+              child: ContentWidth(
+                child: Column(
+                  crossAxisAlignment: .start,
+                  children: [
+                    const SizedBox(height: 16.0),
+                    AnalyticsBento(range: range),
+                    const SizedBox(height: 96.0),
+                  ],
+                ),
               ),
             ),
           ),

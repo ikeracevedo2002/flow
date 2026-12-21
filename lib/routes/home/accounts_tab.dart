@@ -10,6 +10,7 @@ import "package:flow/theme/theme.dart";
 import "package:flow/utils/utils.dart";
 import "package:flow/widgets/account_card.dart";
 import "package:flow/widgets/account_card_skeleton.dart";
+import "package:flow/widgets/general/content_width.dart";
 import "package:flow/widgets/general/frame.dart";
 import "package:flow/widgets/general/spinner.dart";
 import "package:flow/widgets/home/home/account/no_accounts.dart";
@@ -72,7 +73,11 @@ class _AccountsTabState extends State<AccountsTab>
         spacing: 16.0,
         children: [
           SizedBox.shrink(),
-          Frame(child: buildHeader(context, hasSearchBar: accounts.length > 4)),
+          ContentWidth(
+            child: Frame(
+              child: buildHeader(context, hasSearchBar: accounts.length > 4),
+            ),
+          ),
           ValueListenableBuilder(
             valueListenable: UserPreferencesService().valueNotifier,
             builder: (context, userPreferences, child) {
@@ -86,10 +91,18 @@ class _AccountsTabState extends State<AccountsTab>
                   : accounts;
 
               return Expanded(
-                child: _reordering
-                    ? Frame(
-                        child: ReorderableListView.builder(
-                          padding: const EdgeInsets.only(bottom: 96.0),
+                child: LayoutBuilder(
+                  builder: (context, constraints) => _reordering
+                      ? ReorderableListView.builder(
+                          padding: ContentWidth.paddingFor(
+                            constraints.maxWidth,
+                            base: const EdgeInsets.fromLTRB(
+                              16.0,
+                              0,
+                              16.0,
+                              96.0,
+                            ),
+                          ),
                           itemBuilder: (context, index) => Padding(
                             key: ValueKey(accounts[index].uuid),
                             padding: const EdgeInsets.only(bottom: 16.0),
@@ -106,35 +119,40 @@ class _AccountsTabState extends State<AccountsTab>
                           itemCount: accounts.length,
                           onReorderItem: (oldIndex, newIndex) =>
                               onReorderItem(accounts, oldIndex, newIndex),
-                        ),
-                      )
-                    : ListView(
-                        padding: const EdgeInsets.all(16.0).copyWith(top: 0.0),
-                        children: [
-                          ...searchResult.map(
-                            (account) => Padding(
-                              key: ValueKey("account-card-${account.uuid}"),
-                              padding: const EdgeInsets.only(bottom: 16.0),
-                              child: AccountCard(
-                                account: account,
-                                useCupertinoContextMenu: Platform.isIOS,
-                                primary: account.uuid == primaryAccountUuid,
-                                excludeTransfersInTotal:
-                                    excludeTransfersInTotal == true,
-                                onTapOverride: Optional(() async {
-                                  await context.push("/account/${account.id}");
-                                  setState(() {});
-                                }),
+                        )
+                      : ListView(
+                          padding: ContentWidth.paddingFor(
+                            constraints.maxWidth,
+                            base: const EdgeInsets.all(16.0).copyWith(top: 0.0),
+                          ),
+                          children: [
+                            ...searchResult.map(
+                              (account) => Padding(
+                                key: ValueKey("account-card-${account.uuid}"),
+                                padding: const EdgeInsets.only(bottom: 16.0),
+                                child: AccountCard(
+                                  account: account,
+                                  useCupertinoContextMenu: Platform.isIOS,
+                                  primary: account.uuid == primaryAccountUuid,
+                                  excludeTransfersInTotal:
+                                      excludeTransfersInTotal == true,
+                                  onTapOverride: Optional(() async {
+                                    await context.push(
+                                      "/account/${account.id}",
+                                    );
+                                    setState(() {});
+                                  }),
+                                ),
                               ),
                             ),
-                          ),
-                          AccountCardSkeleton(
-                            onTap: () => context.push("/account/new"),
-                          ),
-                          const SizedBox(height: 16.0),
-                          const SizedBox(height: 64.0),
-                        ],
-                      ),
+                            AccountCardSkeleton(
+                              onTap: () => context.push("/account/new"),
+                            ),
+                            const SizedBox(height: 16.0),
+                            const SizedBox(height: 64.0),
+                          ],
+                        ),
+                ),
               );
             },
           ),

@@ -18,6 +18,7 @@ import "package:flow/services/user_preferences.dart";
 import "package:flow/theme/helpers.dart";
 import "package:flow/utils/utils.dart";
 import "package:flow/widgets/default_transaction_filter_head.dart";
+import "package:flow/widgets/general/content_width.dart";
 import "package:flow/widgets/general/frame.dart";
 import "package:flow/widgets/general/pending_transactions_header.dart";
 import "package:flow/widgets/general/wavy_divider.dart";
@@ -234,14 +235,16 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
               color: context.colorScheme.surface,
               child: SafeArea(
                 bottom: false,
-                child: Column(
-                  children: [
-                    const Frame.standalone(
-                      withSurface: true,
-                      child: GreetingsBar(),
-                    ),
-                    header,
-                  ],
+                child: ContentWidth(
+                  child: Column(
+                    children: [
+                      const Frame.standalone(
+                        withSurface: true,
+                        child: GreetingsBar(),
+                      ),
+                      header,
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -250,7 +253,9 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
             (0, true) => SliverFillRemaining(
               child: NoTransactions(isFilterModified: isFilterModified),
             ),
-            (_, true) => buildGroupedList(context, now, transactions),
+            (_, true) => SliverContentWidth(
+              sliver: buildGroupedList(context, now, transactions),
+            ),
             (_, false) => const SliverFillRemaining(
               child: Center(child: CircularProgressIndicator()),
             ),

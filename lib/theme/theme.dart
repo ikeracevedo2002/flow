@@ -4,6 +4,7 @@ import "package:flow/theme/flow_surfaces.dart";
 import "package:flow/theme/navbar_theme.dart";
 import "package:flow/theme/pie_theme_extension.dart";
 import "package:flow/theme/text_theme.dart";
+import "package:flow/widgets/general/content_width.dart";
 import "package:flutter/material.dart";
 import "package:pie_menu/pie_menu.dart";
 
@@ -94,6 +95,13 @@ class ThemeFactory {
       brightness: colorScheme.brightness,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: colorScheme.surface,
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {
+          for (final MapEntry(:key, :value)
+              in const PageTransitionsTheme().builders.entries)
+            key: ContentWidthPageTransitionsBuilder(value),
+        },
+      ),
       canvasColor: colorScheme.surface,
       appBarTheme: AppBarThemeData(
         elevation: 0.0,
@@ -230,6 +238,7 @@ class ThemeFactory {
         backgroundColor: colorScheme.surfaceContainerLow,
         modalBackgroundColor: colorScheme.surfaceContainerLow,
         surfaceTintColor: kTransparent,
+        constraints: const BoxConstraints(maxWidth: kMaxContentWidth),
         dragHandleColor: colorScheme.onSurface.withAlpha(0x40),
         dragHandleSize: const Size(36.0, 4.0),
         shape: const RoundedRectangleBorder(
