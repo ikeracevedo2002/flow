@@ -219,7 +219,8 @@ class _AccountsTabState extends State<AccountsTab>
                   ? const Icon(Symbols.check_rounded)
                   : const Icon(Symbols.reorder_rounded),
             ),
-            const PrivacyToggler(),
+            // The desktop masthead already has one.
+            if (!context.isDesktopLayout) const PrivacyToggler(),
           ],
         ),
         TotalBalance(),

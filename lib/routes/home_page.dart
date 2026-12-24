@@ -17,7 +17,7 @@ import "package:flow/utils/shortcut.dart";
 import "package:flow/widgets/external_toasts_handler.dart";
 import "package:flow/widgets/general/adaptive_layout.dart";
 import "package:flow/widgets/general/frame.dart";
-import "package:flow/widgets/home/desktop_sidebar.dart";
+import "package:flow/widgets/home/ledger/ledger_masthead.dart";
 import "package:flow/widgets/home/navbar.dart";
 import "package:flow/widgets/home/navbar/new_transaction_button.dart";
 import "package:flutter/material.dart" hide Flow;
@@ -174,12 +174,12 @@ class HomePageState extends State<HomePage>
     ],
   );
 
-  /// Side navigation with the active tab filling the rest of the window.
+  /// Newspaper-style masthead with the active tab underneath.
   Widget _buildDesktop(BuildContext context) {
     return Scaffold(
-      body: Row(
+      body: Column(
         children: [
-          DesktopSidebar(
+          LedgerMasthead(
             activeIndex: _currentIndex,
             onTabSelected: _navigateTo,
             onNewTransaction: _newTransactionPage,

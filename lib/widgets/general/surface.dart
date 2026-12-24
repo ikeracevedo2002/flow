@@ -55,7 +55,7 @@ class Surface extends StatelessWidget {
         : parentTheme.colorScheme.onSecondary;
 
     final ShapeBorder effectiveShape = _resolveShape(
-      isLifted ? surfaces.border : null,
+      isLifted ? surfaces : null,
     );
 
     final Widget card = Theme(
@@ -98,19 +98,28 @@ class Surface extends StatelessWidget {
     return Padding(padding: margin!, child: decorated);
   }
 
-  /// Adds a hairline [border] to rounded shapes that don't define their own.
-  ShapeBorder _resolveShape(Color? border) {
+  /// Applies the hairline and card radius from [surfaces] to rounded shapes
+  /// that don't define their own outline.
+  ShapeBorder _resolveShape(FlowSurfaces? surfaces) {
     final ShapeBorder base =
         shape ??
         const RoundedRectangleBorder(
           borderRadius: .all(Radius.circular(FlowRadii.large)),
         );
 
-    if (border == null) return base;
+    if (surfaces == null) return base;
+
+    final Color border = surfaces.border;
 
     return switch (base) {
       RoundedRectangleBorder(side: BorderSide(style: BorderStyle.none)) =>
-        base.copyWith(side: BorderSide(color: border)),
+        base.copyWith(
+          side: BorderSide(color: border),
+          borderRadius: switch (surfaces.cardRadius) {
+            double radius => .circular(radius),
+            null => null,
+          },
+        ),
       StadiumBorder(side: BorderSide(style: BorderStyle.none)) => base.copyWith(
         side: BorderSide(color: border),
       ),

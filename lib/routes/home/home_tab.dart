@@ -25,9 +25,9 @@ import "package:flow/widgets/general/pending_transactions_header.dart";
 import "package:flow/widgets/general/wavy_divider.dart";
 import "package:flow/widgets/grouped_transactions_list_view.dart";
 import "package:flow/widgets/home/greetings_bar.dart";
-import "package:flow/widgets/home/home/accounts_summary.dart";
 import "package:flow/widgets/home/home/flow_cards.dart";
 import "package:flow/widgets/home/home/no_transactions.dart";
+import "package:flow/widgets/home/ledger/home_ledger.dart";
 import "package:flow/widgets/internal_notifications/internal_notification_section.dart";
 import "package:flow/widgets/rates_missing_error_box.dart";
 import "package:flow/widgets/transactions_date_header.dart";
@@ -218,6 +218,9 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
     final Widget header = DefaultTransactionsFilterHead(
       defaultFilter: defaultFilter,
       current: currentFilter,
+      padding: EdgeInsets.symmetric(
+        horizontal: context.isDesktopLayout ? 0.0 : 16.0,
+      ),
       onChanged: (value) {
         setState(() {
           currentFilter = value;
@@ -229,36 +232,25 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
     return TransactionsSelectionScope(
       controller: _selection,
       visibleTransactions: transactions,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final bool twoPane =
-              context.isDesktopLayout &&
-              constraints.maxWidth >= kTwoPaneBreakpoint;
-
-          final Widget list = _buildScrollView(
-            context,
-            header: header,
-            now: now,
-            transactions: transactions,
-            hasCurrent: hasCurrent,
-            isFilterModified: isFilterModified,
-            includeFlowCards: !twoPane,
-          );
-
-          if (!twoPane) return list;
-
-          return Row(
-            crossAxisAlignment: .start,
-            children: [
-              Expanded(child: list),
-              SizedBox(
-                width: 380.0,
-                child: _buildSidePanel(context, now, transactions),
-              ),
-            ],
-          );
-        },
-      ),
+      child: context.isDesktopLayout
+          ? HomeLedger(
+              scrollController: widget.scrollController,
+              filterHead: header,
+              filter: currentFilter,
+              isFilterModified: isFilterModified,
+              transactions: hasCurrent ? transactions : null,
+              now: now,
+              selection: _selection,
+              notification: _buildActionableNotification(),
+            )
+          : _buildScrollView(
+              context,
+              header: header,
+              now: now,
+              transactions: transactions,
+              hasCurrent: hasCurrent,
+              isFilterModified: isFilterModified,
+            ),
     );
   }
 
@@ -269,10 +261,7 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
     required List<Transaction> transactions,
     required bool hasCurrent,
     required bool isFilterModified,
-    required bool includeFlowCards,
   }) {
-    final double maxWidth = includeFlowCards ? kMaxContentWidth : 820.0;
-
     return CustomScrollView(
       primary: true,
       slivers: [
@@ -282,7 +271,6 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
             child: SafeArea(
               bottom: false,
               child: ContentWidth(
-                maxWidth: maxWidth,
                 child: Column(
                   children: [
                     const Frame.standalone(
@@ -301,23 +289,13 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
             child: NoTransactions(isFilterModified: isFilterModified),
           ),
           (_, true) => SliverContentWidth(
-            maxWidth: maxWidth,
-            sliver: buildGroupedList(
-              context,
-              now,
-              transactions,
-              includeFlowCards: includeFlowCards,
-            ),
+            sliver: buildGroupedList(context, now, transactions),
           ),
           (_, false) => const SliverFillRemaining(
             child: Center(child: CircularProgressIndicator()),
           ),
         },
-        SliverToBoxAdapter(
-          child: SafeArea(
-            child: SizedBox(height: context.isDesktopLayout ? 24.0 : 96.0),
-          ),
-        ),
+        SliverToBoxAdapter(child: SafeArea(child: SizedBox(height: 96.0))),
       ],
     );
   }
@@ -325,9 +303,8 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
   Widget buildGroupedList(
     BuildContext context,
     DateTime now,
-    List<Transaction> transactions, {
-    bool includeFlowCards = true,
-  }) {
+    List<Transaction> transactions,
+  ) {
     return ValueListenableBuilder(
       valueListenable: ExchangeRatesService().exchangeRatesCache,
       builder: (context, ratesSet, _) {
@@ -381,16 +358,7 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
             mainAxisSize: MainAxisSize.min,
             children: [
               // TODO @sadespresso show iCloud errors if enabled, and platform is supported
-              if (_actionableNotification != null) ...[
-                SlidableAutoCloseBehavior(
-                  child: ActionableNotificationSection(
-                    notification: _actionableNotification!,
-                    onDismiss: () => setState(() {
-                      _actionableNotification = null;
-                    }),
-                  ),
-                ),
-              ],
+              ?_buildActionableNotification(),
               if (showMissingExchangeRatesWarning) ...[
                 SizedBox(height: 8.0),
                 RatesMissingErrorBox(),
@@ -402,10 +370,8 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
               //   Text("transactions.count".t(context, transactions.length)),
               //   const SizedBox(height: 4.0),
               // ],
-              if (includeFlowCards) ...[
-                SizedBox(height: 12.0),
-                _buildFlowCards(context, combinedFlow, transactions),
-              ],
+              SizedBox(height: 12.0),
+              _buildFlowCards(context, combinedFlow, transactions),
               SizedBox(height: 12.0),
             ],
           ),
@@ -469,33 +435,17 @@ class _HomeTabState extends State<HomeTab> with AutomaticKeepAliveClientMixin {
     );
   }
 
-  /// Right-hand pane of the desktop layout: the cash-flow hero and accounts.
-  Widget _buildSidePanel(
-    BuildContext context,
-    DateTime now,
-    List<Transaction> transactions,
-  ) {
-    return ValueListenableBuilder(
-      valueListenable: ExchangeRatesService().exchangeRatesCache,
-      builder: (context, ratesSet, _) {
-        final ExchangeRates? rates = ratesSet?.get(
-          UserPreferencesService().primaryCurrency,
-        );
+  Widget? _buildActionableNotification() {
+    final ActionableNotification? notification = _actionableNotification;
+    if (notification == null) return null;
 
-        return ListView(
-          primary: false,
-          padding: const EdgeInsets.fromLTRB(8.0, 24.0, 24.0, 24.0),
-          children: [
-            _buildFlowCards(
-              context,
-              _combinedFlow(transactions, now, rates),
-              transactions,
-            ),
-            const SizedBox(height: 24.0),
-            const AccountsSummary(),
-          ],
-        );
-      },
+    return SlidableAutoCloseBehavior(
+      child: ActionableNotificationSection(
+        notification: notification,
+        onDismiss: () => setState(() {
+          _actionableNotification = null;
+        }),
+      ),
     );
   }
 

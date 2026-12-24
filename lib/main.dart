@@ -48,6 +48,7 @@ import "package:flow/theme/color_themes/registry.dart";
 import "package:flow/theme/flow_color_scheme.dart";
 import "package:flow/theme/theme.dart";
 import "package:flow/widgets/flow_themes.dart";
+import "package:flow/widgets/general/adaptive_layout.dart";
 import "package:flow/widgets/general/flow_icon.dart";
 import "package:flutter/material.dart";
 import "package:flutter/scheduler.dart";
@@ -189,6 +190,7 @@ class FlowState extends State<Flow> {
   ThemeMode _themeMode = ThemeMode.system;
 
   ThemeFactory _themeFactory = ThemeFactory.fromThemeName(null);
+  late ThemeFactory _desktopThemeFactory = _themeFactory.toLedger();
 
   ThemeMode get themeMode => _themeMode;
 
@@ -252,10 +254,7 @@ class FlowState extends State<Flow> {
       // compete with startup work or first-frame rendering.
       unawaited(
         RecurringTransactionsService().synchronizeAll().catchError((error) {
-          mainLogger.severe(
-            "First recurring-transactions sync failed",
-            error,
-          );
+          mainLogger.severe("First recurring-transactions sync failed", error);
         }),
       );
 
@@ -325,38 +324,45 @@ class FlowState extends State<Flow> {
       themeMode: _themeMode,
       debugShowCheckedModeBanner: false,
       builder: (context, child) {
-        return AccountsProviderScope(
-          child: CategoriesProviderScope(
-            child: TransactionTagsProviderScope(
-              child: FlowThemes(
-                child: GestureDetector(
-                  behavior: _tempLock
-                      ? HitTestBehavior.opaque
-                      : HitTestBehavior.deferToChild,
-                  onTap: _tryUnlockTempLock,
-                  child: IgnorePointer(
-                    ignoring: _tempLock,
-                    child: Stack(
-                      children: [
-                        child ?? Container(),
-                        if (_tempLock)
-                          Positioned.fill(
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(
-                                sigmaX: 8.0,
-                                sigmaY: 8.0,
-                              ),
-                              child: SizedBox.expand(
-                                child: Center(
-                                  child: FlowIcon(
-                                    FlowIconData.icon(Symbols.lock_rounded),
-                                    size: 80.0,
+        // Always wrapped in a Theme, so crossing the breakpoint only swaps the
+        // data and never remounts the navigator.
+        return Theme(
+          data: context.isDesktopLayout
+              ? _desktopThemeFactory.materialTheme
+              : Theme.of(context),
+          child: AccountsProviderScope(
+            child: CategoriesProviderScope(
+              child: TransactionTagsProviderScope(
+                child: FlowThemes(
+                  child: GestureDetector(
+                    behavior: _tempLock
+                        ? HitTestBehavior.opaque
+                        : HitTestBehavior.deferToChild,
+                    onTap: _tryUnlockTempLock,
+                    child: IgnorePointer(
+                      ignoring: _tempLock,
+                      child: Stack(
+                        children: [
+                          child ?? Container(),
+                          if (_tempLock)
+                            Positioned.fill(
+                              child: BackdropFilter(
+                                filter: ImageFilter.blur(
+                                  sigmaX: 8.0,
+                                  sigmaY: 8.0,
+                                ),
+                                child: SizedBox.expand(
+                                  child: Center(
+                                    child: FlowIcon(
+                                      FlowIconData.icon(Symbols.lock_rounded),
+                                      size: 80.0,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -414,6 +420,7 @@ class FlowState extends State<Flow> {
       setState(() {
         _themeMode = theme.mode;
         _themeFactory = ThemeFactory(theme);
+        _desktopThemeFactory = _themeFactory.toLedger();
       });
     } else {
       themeLogger.warning(

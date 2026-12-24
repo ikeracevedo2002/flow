@@ -43,6 +43,11 @@ class FlowSurfaces extends ThemeExtension<FlowSurfaces> {
   /// Whether the surfaces are designed for a dark background.
   final bool isDark;
 
+  /// Corner radius that replaces the default one on raised cards.
+  ///
+  /// `null` keeps each card's own shape.
+  final double? cardRadius;
+
   const FlowSurfaces({
     required this.card,
     required this.cardInset,
@@ -50,6 +55,7 @@ class FlowSurfaces extends ThemeExtension<FlowSurfaces> {
     required this.shadows,
     required this.floatingShadows,
     required this.isDark,
+    this.cardRadius,
   });
 
   /// Derives surface tokens from a resolved [ColorScheme].
@@ -139,6 +145,25 @@ class FlowSurfaces extends ThemeExtension<FlowSurfaces> {
     );
   }
 
+  /// Surface tokens for the desktop "ledger" look.
+  ///
+  /// Cards are printed boxes rather than lifted panels: an ink hairline, tight
+  /// corners and no shadow.
+  factory FlowSurfaces.ledger(ColorScheme scheme) {
+    final FlowSurfaces base = FlowSurfaces.fromColorScheme(scheme);
+
+    return base.copyWith(
+      card: Color.lerp(
+        scheme.surface,
+        base.isDark ? scheme.onSurface : const Color(0xFFFFFFFF),
+        base.isDark ? 0.03 : 0.45,
+      ),
+      border: scheme.onSurface.withAlpha(base.isDark ? 0x26 : 0x24),
+      shadows: const [],
+      cardRadius: 6.0,
+    );
+  }
+
   /// A colored halo for interactive accents such as primary buttons.
   ///
   /// [strength] scales the halo's opacity, from `0.0` (none) to `1.0`.
@@ -168,6 +193,7 @@ class FlowSurfaces extends ThemeExtension<FlowSurfaces> {
     List<BoxShadow>? shadows,
     List<BoxShadow>? floatingShadows,
     bool? isDark,
+    double? cardRadius,
   }) {
     return FlowSurfaces(
       card: card ?? this.card,
@@ -176,6 +202,7 @@ class FlowSurfaces extends ThemeExtension<FlowSurfaces> {
       shadows: shadows ?? this.shadows,
       floatingShadows: floatingShadows ?? this.floatingShadows,
       isDark: isDark ?? this.isDark,
+      cardRadius: cardRadius ?? this.cardRadius,
     );
   }
 
@@ -194,6 +221,7 @@ class FlowSurfaces extends ThemeExtension<FlowSurfaces> {
         t,
       )!,
       isDark: t < 0.5 ? isDark : other.isDark,
+      cardRadius: t < 0.5 ? cardRadius : other.cardRadius,
     );
   }
 }

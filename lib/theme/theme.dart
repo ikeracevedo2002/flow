@@ -35,7 +35,10 @@ class ThemeFactory {
   late final PieTheme pieTheme;
   late final ThemeData materialTheme;
 
-  ThemeFactory(this.flowColorScheme) {
+  /// Whether this is the paper-and-ink variant used by the desktop layout.
+  final bool ledger;
+
+  ThemeFactory(this.flowColorScheme, {this.ledger = false}) {
     pieTheme = PieTheme(
       buttonTheme: PieButtonTheme(
         backgroundColor: colorScheme.secondary,
@@ -67,7 +70,9 @@ class ThemeFactory {
       decorationColor: colorScheme.onSurface,
     );
 
-    final FlowSurfaces surfaces = FlowSurfaces.fromColorScheme(colorScheme);
+    final FlowSurfaces surfaces = ledger
+        ? FlowSurfaces.ledger(colorScheme)
+        : FlowSurfaces.fromColorScheme(colorScheme);
 
     materialTheme = _buildMaterialTheme(
       textTheme: textTheme,
@@ -84,6 +89,9 @@ class ThemeFactory {
     final RoundedRectangleBorder mediumShape = RoundedRectangleBorder(
       borderRadius: .circular(FlowRadii.medium),
     );
+    final Color menuColor = ledger && !isDark
+        ? surfaces.card
+        : colorScheme.surfaceContainerHigh;
     final Color subtleFill = colorScheme.onSurface.withAlpha(
       isDark ? 0x12 : 0x0a,
     );
@@ -256,7 +264,7 @@ class ThemeFactory {
         contentTextStyle: textTheme.bodyMedium,
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: colorScheme.surfaceContainerHigh,
+        color: menuColor,
         surfaceTintColor: kTransparent,
         elevation: 8.0,
         shadowColor: const Color(0x40000000),
@@ -268,9 +276,7 @@ class ThemeFactory {
       ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
-          backgroundColor: WidgetStatePropertyAll(
-            colorScheme.surfaceContainerHigh,
-          ),
+          backgroundColor: WidgetStatePropertyAll(menuColor),
           surfaceTintColor: const WidgetStatePropertyAll(kTransparent),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
@@ -417,6 +423,23 @@ class ThemeFactory {
 
   /// Returns a [ThemeFactory] instance based on the provided [themeName].
   ///
+  /// Warm paper tone that light themes are pulled towards on desktop.
+  ///
+  /// Yellower than the final result, because [FlowColorScheme] tints light
+  /// surfaces with the primary color afterwards.
+  static const Color _paper = Color(0xFFF6F6E6);
+
+  /// The desktop variant of this theme: warm paper in light themes, flat
+  /// hairline cards in both, with the user's accent colors kept.
+  ThemeFactory toLedger() => ThemeFactory(
+    isDark
+        ? flowColorScheme
+        : flowColorScheme.copyWith(
+            surface: Color.lerp(flowColorScheme.surface, _paper, 0.9),
+          ),
+    ledger: true,
+  );
+
   /// If [themeName] is `null`, the default theme is returned.
   ///
   /// Pass [preferDark] to influence the choice of default theme.

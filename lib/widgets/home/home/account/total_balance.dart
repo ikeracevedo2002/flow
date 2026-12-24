@@ -11,7 +11,16 @@ import "package:flow/widgets/general/money_text.dart";
 import "package:flutter/material.dart";
 
 class TotalBalance extends StatefulWidget {
-  const TotalBalance({super.key});
+  final EdgeInsetsGeometry padding;
+
+  /// Defaults to [TextTheme.displayLarge].
+  final TextStyle? amountStyle;
+
+  const TotalBalance({
+    super.key,
+    this.padding = const EdgeInsetsDirectional.only(start: 4.0, top: 8.0),
+    this.amountStyle,
+  });
 
   @override
   State<TotalBalance> createState() => _TotalBalanceState();
@@ -60,7 +69,7 @@ class _TotalBalanceState extends State<TotalBalance> {
             : primaryCurrencyTotalBalance;
 
         return Padding(
-          padding: const EdgeInsetsDirectional.only(start: 4.0, top: 8.0),
+          padding: widget.padding,
           child: Column(
             crossAxisAlignment: .start,
             mainAxisSize: MainAxisSize.min,
@@ -76,7 +85,7 @@ class _TotalBalanceState extends State<TotalBalance> {
               Flexible(
                 child: MoneyText(
                   value,
-                  style: context.textTheme.displayLarge,
+                  style: widget.amountStyle ?? context.textTheme.displayLarge,
                   initiallyAbbreviated: initiallyAbbreviated,
                   tapToToggleAbbreviation: true,
                 ),
