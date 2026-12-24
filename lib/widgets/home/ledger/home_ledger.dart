@@ -16,8 +16,10 @@ import "package:flow/widgets/home/home/no_transactions.dart";
 import "package:flow/widgets/home/ledger/flow_river.dart";
 import "package:flow/widgets/home/ledger/ledger_lede.dart";
 import "package:flow/widgets/home/ledger/ledger_masthead.dart";
+import "package:flow/widgets/home/ledger/ledger_page.dart";
 import "package:flow/widgets/home/ledger/ledger_row.dart";
 import "package:flow/widgets/home/ledger/ledger_side_column.dart";
+import "package:flow/widgets/home/ledger/ledger_text.dart";
 import "package:flow/widgets/home/ledger/sliver_ledger.dart";
 import "package:flow/widgets/rates_missing_error_box.dart";
 import "package:flow/widgets/transactions_selection_controller.dart";
@@ -57,12 +59,8 @@ class HomeLedger extends StatelessWidget {
     this.notification,
   });
 
-  static const double _sideWidth = 300.0;
-
   @override
   Widget build(BuildContext context) {
-    final FlowSurfaces surfaces = Theme.of(context).extension<FlowSurfaces>()!;
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final double inset = ledgerInset(constraints.maxWidth);
@@ -71,30 +69,9 @@ class HomeLedger extends StatelessWidget {
           children: [
             _Dateline(inset: inset, count: transactions?.renderableCount),
             Expanded(
-              child: Row(
-                crossAxisAlignment: .stretch,
-                children: [
-                  Expanded(child: _buildStory(context, inset)),
-                  Container(
-                    width: _sideWidth + inset,
-                    margin: const EdgeInsets.only(top: 24.0),
-                    decoration: BoxDecoration(
-                      border: BorderDirectional(
-                        start: BorderSide(color: surfaces.border),
-                      ),
-                    ),
-                    child: SingleChildScrollView(
-                      primary: false,
-                      padding: EdgeInsetsDirectional.fromSTEB(
-                        28.0,
-                        0.0,
-                        inset,
-                        24.0,
-                      ),
-                      child: const LedgerSideColumn(),
-                    ),
-                  ),
-                ],
+              child: LedgerPage(
+                story: _buildStory(context, inset),
+                margin: const LedgerSideColumn(),
               ),
             ),
           ],
@@ -104,10 +81,7 @@ class HomeLedger extends StatelessWidget {
   }
 
   Widget _buildStory(BuildContext context, double inset) {
-    final EdgeInsetsGeometry margins = EdgeInsetsDirectional.only(
-      start: inset,
-      end: 40.0,
-    );
+    final EdgeInsetsGeometry margins = LedgerPage.storyPadding(inset);
     final List<Transaction>? transactions = this.transactions;
 
     return ValueListenableBuilder(

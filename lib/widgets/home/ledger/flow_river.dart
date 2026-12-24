@@ -6,8 +6,8 @@ import "package:flow/data/money.dart";
 import "package:flow/l10n/extensions.dart";
 import "package:flow/theme/theme.dart";
 import "package:flow/widgets/general/money_text_builder.dart";
+import "package:flow/widgets/home/ledger/timeline_axis.dart";
 import "package:flutter/material.dart";
-import "package:moment_dart/moment_dart.dart";
 
 /// Draws a [FlowTimeline] as a river: income swells above the waterline and
 /// expense below it, with a marker on the current day.
@@ -129,7 +129,7 @@ class _Legend extends StatelessWidget {
         const Spacer(),
         if (hovered != null)
           Text(
-            _stepLabel(timeline.steps[hovered].start, timeline.unit),
+            timelineStepLabel(timeline.steps[hovered].start, timeline.unit),
             style: context.textTheme.labelMedium,
           ),
       ],
@@ -155,14 +155,6 @@ class _Legend extends StatelessWidget {
       );
 }
 
-String _stepLabel(DateTime start, FlowTimelineUnit unit) =>
-    start.toMoment().format(switch (unit) {
-      .day => "ddd, ll",
-      .week => "ll",
-      .month => "MMMM YYYY",
-      .year => "YYYY",
-    });
-
 class _RiverPainter extends CustomPainter {
   final FlowTimeline timeline;
   final ValueNotifier<int?> hovered;
@@ -184,7 +176,6 @@ class _RiverPainter extends CustomPainter {
     required this.labelStyle,
   }) : super(repaint: hovered);
 
-  static const double _axisHeight = 20.0;
   static const double _topPadding = 6.0;
 
   /// Smallest share of the height kept for a side that has any flow.
@@ -208,7 +199,7 @@ class _RiverPainter extends CustomPainter {
     final double peakIn = income.reduce(math.max);
     final double peakOut = expense.reduce(math.max);
     final double peak = peakIn + peakOut;
-    final double drawable = size.height - _axisHeight - _topPadding;
+    final double drawable = size.height - kTimelineAxisHeight - _topPadding;
 
     final double shareIn = switch ((peakIn > 0, peakOut > 0)) {
       (true, true) => (peakIn / peak).clamp(_minimumShare, 1 - _minimumShare),
@@ -230,7 +221,14 @@ class _RiverPainter extends CustomPainter {
     }
 
     _paintWaterline(canvas, size, baseline);
-    _paintAxis(canvas, size);
+    paintTimelineAxis(
+      canvas,
+      size,
+      timeline: timeline,
+      positionOf: (index) => _x(index, size.width),
+      direction: direction,
+      style: labelStyle,
+    );
     _paintMarkers(canvas, size, baseline);
   }
 
@@ -329,42 +327,8 @@ class _RiverPainter extends CustomPainter {
     }
   }
 
-  void _paintAxis(Canvas canvas, Size size) {
-    final int every = math.max(1, (timeline.steps.length / 7).ceil());
-    final bool daysOfMonth =
-        timeline.unit == FlowTimelineUnit.day &&
-        timeline.steps.first.start.month == timeline.steps.last.start.month;
-
-    final bool manyYears =
-        timeline.steps.first.start.year != timeline.steps.last.start.year;
-
-    for (int i = 0; i < timeline.steps.length; i++) {
-      final DateTime start = timeline.steps[i].start;
-      final bool visible = daysOfMonth && timeline.steps.length > 14
-          ? start.day == 1 || start.day % 5 == 0 && start.day < 30
-          : i % every == 0;
-      if (!visible) continue;
-
-      final String label = start.toMoment().format(switch (timeline.unit) {
-        .day => daysOfMonth ? "D" : "MMM D",
-        .week => "MMM D",
-        .month => manyYears ? "MMM YYYY" : "MMM",
-        .year => "YYYY",
-      });
-
-      _paintLabel(
-        canvas,
-        size,
-        label,
-        _x(i, size.width),
-        size.height - _axisHeight + 5.0,
-        labelStyle,
-      );
-    }
-  }
-
   void _paintMarkers(Canvas canvas, Size size, double baseline) {
-    final double bottom = size.height - _axisHeight;
+    final double bottom = size.height - kTimelineAxisHeight;
 
     void line(int index, Color color, double width) {
       final double x = _x(
@@ -387,28 +351,6 @@ class _RiverPainter extends CustomPainter {
     if (hovered.value case int index when index <= _last) {
       line(index, inkColor.withAlpha(0x99), 1.0);
     }
-  }
-
-  void _paintLabel(
-    Canvas canvas,
-    Size size,
-    String text,
-    double x,
-    double y,
-    TextStyle style,
-  ) {
-    final TextPainter painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: direction,
-    )..layout();
-
-    final double left = (x - painter.width / 2).clamp(
-      0.0,
-      math.max(0.0, size.width - painter.width),
-    );
-    painter
-      ..paint(canvas, Offset(left, y))
-      ..dispose();
   }
 
   @override

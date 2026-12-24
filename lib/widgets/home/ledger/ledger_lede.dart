@@ -5,7 +5,7 @@ import "package:flow/prefs/local_preferences.dart";
 import "package:flow/theme/theme.dart";
 import "package:flow/widgets/general/money_text.dart";
 import "package:flow/widgets/general/money_text_builder.dart";
-import "package:flow/widgets/home/ledger/ledger_masthead.dart";
+import "package:flow/widgets/home/ledger/ledger_text.dart";
 import "package:flutter/material.dart";
 
 /// The category with the largest share of a period's spending.
@@ -83,7 +83,7 @@ class _Summary extends StatelessWidget {
         (income) => Text.rich(
           TextSpan(
             children: [
-              ..._fill(context, key.t(context), {
+              ...fillLedgerTemplate(context, key.t(context), {
                 "expense": expense,
                 "income": income,
               }),
@@ -92,7 +92,7 @@ class _Summary extends StatelessWidget {
                 :final double share,
               ) when share >= _notableShare) ...[
                 const TextSpan(text: " "),
-                ..._fill(
+                ...fillLedgerTemplate(
                   context,
                   "tabs.home.ledger.summary.topCategory".t(context),
                   {"category": name, "percent": "${(share * 100).round()}%"},
@@ -114,32 +114,4 @@ class _Summary extends StatelessWidget {
         displayAbsoluteAmount: true,
         builder: (_, text, _) => builder(text),
       );
-
-  /// Replaces `{placeholders}` in [template], setting the values upright so
-  /// they stand out from the italic sentence.
-  List<InlineSpan> _fill(
-    BuildContext context,
-    String template,
-    Map<String, String> values,
-  ) {
-    final TextStyle upright = TextStyle(
-      fontStyle: FontStyle.normal,
-      color: context.colorScheme.onSurface,
-    );
-    final List<InlineSpan> spans = [];
-
-    template.splitMapJoin(
-      RegExp(r"{(\w+)}"),
-      onMatch: (match) {
-        spans.add(TextSpan(text: values[match[1]] ?? "", style: upright));
-        return "";
-      },
-      onNonMatch: (text) {
-        if (text.isNotEmpty) spans.add(TextSpan(text: text));
-        return "";
-      },
-    );
-
-    return spans;
-  }
 }

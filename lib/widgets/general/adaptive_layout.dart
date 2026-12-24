@@ -1,11 +1,8 @@
 import "package:flutter/widgets.dart";
 
-/// Window width from which Flow switches to its desktop layout: a side
-/// navigation bar, multi-pane pages and panel-style secondary pages.
+/// Window width from which Flow switches to its desktop layout: a
+/// journal-style masthead and pages, and panel-style secondary pages.
 const double kDesktopBreakpoint = 900.0;
-
-/// Width from which a single pane has room for two columns of content.
-const double kTwoPaneBreakpoint = 880.0;
 
 /// Layout helpers for adapting between the phone and desktop layouts.
 extension AdaptiveLayoutContext on BuildContext {

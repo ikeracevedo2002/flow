@@ -31,7 +31,7 @@ class FlowTimeline {
 
   /// Longest period that is taken literally. Anything longer, such as the "all
   /// time" filter, is narrowed down to the period that has entries.
-  static const int _maxLiteralDays = 366 * 20;
+  static const int _maxLiteralYears = 20;
 
   /// Sums [entries] into steps covering [range].
   ///
@@ -77,8 +77,8 @@ class FlowTimeline {
     Iterable<({DateTime date, Money money})> entries,
     DateTime now,
   ) {
-    if (range != null &&
-        range.to.difference(range.from).inDays <= _maxLiteralDays) {
+    // Compares years because the duration of "all time" overflows.
+    if (range != null && range.to.year - range.from.year <= _maxLiteralYears) {
       return (range.from.toLocal(), range.to.toLocal());
     }
 

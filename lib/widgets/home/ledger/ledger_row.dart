@@ -8,6 +8,7 @@ import "package:flow/services/user_preferences.dart";
 import "package:flow/theme/theme.dart";
 import "package:flow/utils/utils.dart";
 import "package:flow/widgets/general/money_text_builder.dart";
+import "package:flow/widgets/home/ledger/ledger_text.dart";
 import "package:flow/widgets/transaction_list_tile_theme.dart";
 import "package:flow/widgets/transactions_selection_controller.dart";
 import "package:flutter/material.dart";
@@ -274,14 +275,7 @@ class _Description extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8.0),
-          Expanded(
-            child: CustomPaint(
-              size: const Size(0.0, 12.0),
-              painter: _LeaderPainter(
-                context.colorScheme.onSurface.withAlpha(0x59),
-              ),
-            ),
-          ),
+          const Expanded(child: LedgerLeader()),
         ],
       ),
     );
@@ -303,23 +297,4 @@ class _Description extends StatelessWidget {
     return accounts.getName(transaction.accountUuid) ??
         transaction.account.target?.name;
   }
-}
-
-/// Row of dots leading the eye from the description to the amount.
-class _LeaderPainter extends CustomPainter {
-  final Color color;
-
-  const _LeaderPainter(this.color);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Paint paint = Paint()..color = color;
-
-    for (double x = 0.5; x < size.width; x += 4.0) {
-      canvas.drawCircle(Offset(x, size.height - 2.0), 0.7, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_LeaderPainter oldDelegate) => color != oldDelegate.color;
 }

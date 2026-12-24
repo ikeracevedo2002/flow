@@ -16,9 +16,9 @@ import "package:flow/widgets/general/frame.dart";
 import "package:flow/widgets/general/spinner.dart";
 import "package:flow/widgets/home/home/account/no_accounts.dart";
 import "package:flow/widgets/home/home/account/total_balance.dart";
+import "package:flow/widgets/home/ledger/accounts_ledger.dart";
 import "package:flow/widgets/home/privacy_toggler.dart";
 import "package:flutter/material.dart";
-import "package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart";
 import "package:go_router/go_router.dart";
 import "package:material_symbols_icons_flow/symbols.dart";
 
@@ -71,12 +71,17 @@ class _AccountsTabState extends State<AccountsTab>
 
     return switch (accounts.length) {
       0 => NoAccounts(),
+      _ when context.isDesktopLayout => AccountsLedger(
+        accounts: accounts,
+        primaryAccountUuid: primaryAccountUuid,
+        onReorder: (oldIndex, newIndex) =>
+            onReorderItem(accounts, oldIndex, newIndex),
+      ),
       _ => Column(
         spacing: 16.0,
         children: [
           SizedBox.shrink(),
           ContentWidth(
-            maxWidth: _maxWidth(context),
             child: Frame(
               child: buildHeader(context, hasSearchBar: accounts.length > 4),
             ),
@@ -123,12 +128,37 @@ class _AccountsTabState extends State<AccountsTab>
                           onReorderItem: (oldIndex, newIndex) =>
                               onReorderItem(accounts, oldIndex, newIndex),
                         )
-                      : _buildAccountsView(
-                          context,
-                          constraints: constraints,
-                          accounts: searchResult,
-                          excludeTransfersInTotal:
-                              excludeTransfersInTotal == true,
+                      : ListView(
+                          padding: ContentWidth.paddingFor(
+                            constraints.maxWidth,
+                            base: const EdgeInsets.all(16.0).copyWith(top: 0.0),
+                          ),
+                          children: [
+                            ...searchResult.map(
+                              (account) => Padding(
+                                key: ValueKey("account-card-${account.uuid}"),
+                                padding: const EdgeInsets.only(bottom: 16.0),
+                                child: AccountCard(
+                                  account: account,
+                                  useCupertinoContextMenu: Platform.isIOS,
+                                  primary: account.uuid == primaryAccountUuid,
+                                  excludeTransfersInTotal:
+                                      excludeTransfersInTotal == true,
+                                  onTapOverride: Optional(() async {
+                                    await context.push(
+                                      "/account/${account.id}",
+                                    );
+                                    setState(() {});
+                                  }),
+                                ),
+                              ),
+                            ),
+                            AccountCardSkeleton(
+                              onTap: () => context.push("/account/new"),
+                            ),
+                            const SizedBox(height: 16.0),
+                            const SizedBox(height: 64.0),
+                          ],
                         ),
                 ),
               );
@@ -137,63 +167,6 @@ class _AccountsTabState extends State<AccountsTab>
         ],
       ),
     };
-  }
-
-  /// Desktop windows show accounts as a wider grid of cards.
-  double _maxWidth(BuildContext context) =>
-      context.isDesktopLayout ? 1200.0 : kMaxContentWidth;
-
-  Widget _buildAccountsView(
-    BuildContext context, {
-    required BoxConstraints constraints,
-    required List<Account> accounts,
-    required bool excludeTransfersInTotal,
-  }) {
-    final List<Widget> cards = [
-      ...accounts.map(
-        (account) => AccountCard(
-          key: ValueKey("account-card-${account.uuid}"),
-          account: account,
-          useCupertinoContextMenu: Platform.isIOS,
-          primary: account.uuid == primaryAccountUuid,
-          excludeTransfersInTotal: excludeTransfersInTotal,
-          onTapOverride: Optional(() async {
-            await context.push("/account/${account.id}");
-            setState(() {});
-          }),
-        ),
-      ),
-      AccountCardSkeleton(onTap: () => context.push("/account/new")),
-    ];
-
-    final EdgeInsets padding = ContentWidth.paddingFor(
-      constraints.maxWidth,
-      maxWidth: _maxWidth(context),
-      base: EdgeInsets.fromLTRB(
-        16.0,
-        0.0,
-        16.0,
-        context.isDesktopLayout ? 24.0 : 96.0,
-      ),
-    );
-
-    if (!context.isDesktopLayout) {
-      return ListView.separated(
-        padding: padding,
-        itemCount: cards.length,
-        separatorBuilder: (context, index) => const SizedBox(height: 16.0),
-        itemBuilder: (context, index) => cards[index],
-      );
-    }
-
-    return MasonryGridView.extent(
-      padding: padding,
-      maxCrossAxisExtent: 420.0,
-      mainAxisSpacing: 16.0,
-      crossAxisSpacing: 16.0,
-      itemCount: cards.length,
-      itemBuilder: (context, index) => cards[index],
-    );
   }
 
   Widget buildHeader(BuildContext context, {bool hasSearchBar = false}) {
@@ -219,8 +192,7 @@ class _AccountsTabState extends State<AccountsTab>
                   ? const Icon(Symbols.check_rounded)
                   : const Icon(Symbols.reorder_rounded),
             ),
-            // The desktop masthead already has one.
-            if (!context.isDesktopLayout) const PrivacyToggler(),
+            const PrivacyToggler(),
           ],
         ),
         TotalBalance(),
@@ -266,9 +238,6 @@ class _AccountsTabState extends State<AccountsTab>
     int oldIndex,
     int newIndex,
   ) {
-    if (oldIndex < newIndex) {
-      newIndex -= 1;
-    }
     final removed = currentAccounts.removeAt(oldIndex);
     currentAccounts.insert(newIndex, removed);
 

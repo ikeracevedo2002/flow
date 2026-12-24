@@ -4,7 +4,6 @@ import "dart:math" as math;
 import "package:flow/data/flow_button_type.dart";
 import "package:flow/l10n/extensions.dart";
 import "package:flow/l10n/named_enum.dart";
-import "package:flow/theme/text_theme.dart";
 import "package:flow/theme/theme.dart";
 import "package:flow/widgets/home/privacy_toggler.dart";
 import "package:flutter/material.dart";
@@ -271,32 +270,4 @@ class _NewTransactionButton extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Italic serif used for running text in the ledger.
-TextStyle ledgerItalic(BuildContext context, {required double fontSize}) =>
-    context.textTheme.bodyLarge!.copyWith(
-      fontFamily: flowSerifFamily,
-      fontStyle: FontStyle.italic,
-      fontWeight: FontWeight.w400,
-      fontSize: fontSize,
-      height: 1.25,
-      color: context.colorScheme.onSurface.withAlpha(0xc4),
-    );
-
-/// Small, letter-spaced caption above a figure or section.
-class LedgerCaption extends StatelessWidget {
-  final String text;
-
-  const LedgerCaption(this.text, {super.key});
-
-  @override
-  Widget build(BuildContext context) => Text(
-    text.toUpperCase(),
-    style: context.textTheme.labelMedium
-        ?.semi(context)
-        .copyWith(letterSpacing: 1.4, fontWeight: FontWeight.w700),
-    maxLines: 1,
-    overflow: TextOverflow.ellipsis,
-  );
 }

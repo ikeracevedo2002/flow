@@ -1,5 +1,4 @@
 import "package:flow/l10n/extensions.dart";
-import "package:flow/widgets/general/adaptive_layout.dart";
 import "package:flow/widgets/general/frame.dart";
 import "package:flow/widgets/general/list_header.dart";
 import "package:flow/widgets/home/stats/bento/calendar_tile.dart";
@@ -36,77 +35,44 @@ class AnalyticsBento extends StatelessWidget {
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.3,
       child: Frame(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final List<Widget> rangeTiles = _rangeTiles();
-            final List<Widget> insightTiles = _insightTiles(context);
-
-            if (constraints.maxWidth < kTwoPaneBreakpoint) {
-              return Column(
-                crossAxisAlignment: .start,
-                children: [
-                  ...rangeTiles,
-                  const SizedBox(height: 24.0),
-                  ...insightTiles,
-                ],
-              );
-            }
-
-            return Row(
-              crossAxisAlignment: .start,
-              spacing: 24.0,
+        child: Column(
+          crossAxisAlignment: .start,
+          children: [
+            // Range-bound — these respond to the selected time range. Cash
+            // flow and pace share a row to stay compact; each takes half.
+            Row(
+              spacing: 12.0,
               children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: .start,
-                    children: rangeTiles,
-                  ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: .start,
-                    children: insightTiles,
-                  ),
-                ),
+                Expanded(child: CashFlowTile(range: range)),
+                Expanded(child: PaceTile(range: range)),
               ],
-            );
-          },
+            ),
+            const SizedBox(height: 12.0),
+            TopCategoriesTile(range: range),
+            const SizedBox(height: 24.0),
+            // Timeless — each shows its own natural window, independent of the
+            // selected range.
+            ListHeader(
+              "tabs.stats.insights".t(context),
+              padding: EdgeInsets.zero,
+            ),
+            const SizedBox(height: 12.0),
+            const WrappedTile(),
+            const SizedBox(height: 12.0),
+            const NetWorthTile(),
+            const SizedBox(height: 12.0),
+            const Row(
+              spacing: 12.0,
+              children: [
+                Expanded(child: CalendarTile()),
+                Expanded(child: RecurringTile()),
+              ],
+            ),
+            const SizedBox(height: 12.0),
+            const MapTile(),
+          ],
         ),
       ),
     );
   }
-
-  /// Tiles that follow the selected time range. Cash flow and pace share a
-  /// row to stay compact; each takes half.
-  List<Widget> _rangeTiles() => [
-    Row(
-      spacing: 12.0,
-      children: [
-        Expanded(child: CashFlowTile(range: range)),
-        Expanded(child: PaceTile(range: range)),
-      ],
-    ),
-    const SizedBox(height: 12.0),
-    TopCategoriesTile(range: range),
-  ];
-
-  /// Timeless tiles; each shows its own natural window, independent of the
-  /// selected range.
-  List<Widget> _insightTiles(BuildContext context) => [
-    ListHeader("tabs.stats.insights".t(context), padding: EdgeInsets.zero),
-    const SizedBox(height: 12.0),
-    const WrappedTile(),
-    const SizedBox(height: 12.0),
-    const NetWorthTile(),
-    const SizedBox(height: 12.0),
-    const Row(
-      spacing: 12.0,
-      children: [
-        Expanded(child: CalendarTile()),
-        Expanded(child: RecurringTile()),
-      ],
-    ),
-    const SizedBox(height: 12.0),
-    const MapTile(),
-  ];
 }

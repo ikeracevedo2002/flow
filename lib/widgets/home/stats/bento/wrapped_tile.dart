@@ -6,7 +6,10 @@ import "package:flow/objectbox/actions.dart";
 import "package:flow/theme/theme.dart";
 import "package:flow/utils/extensions.dart";
 import "package:flow/utils/primary_currency_dependent_state.dart";
+import "package:flow/widgets/general/adaptive_layout.dart";
 import "package:flow/widgets/general/surface.dart";
+import "package:flow/widgets/home/ledger/ledger_text.dart";
+import "package:flow/widgets/home/stats/bento/bento_tile.dart";
 import "package:flutter/material.dart";
 import "package:go_router/go_router.dart";
 import "package:material_symbols_icons_flow/symbols.dart";
@@ -47,6 +50,25 @@ class _WrappedTileState extends State<WrappedTile>
                 ).formattedCompact,
               });
 
+    if (context.isDesktopLayout) {
+      return BentoTile(
+        label: "tabs.stats.analytics.wrapped".t(context),
+        icon: Symbols.auto_awesome_rounded,
+        height: 0.0,
+        onTap: () => context.push("/stats/wrapped"),
+        child: Column(
+          crossAxisAlignment: .start,
+          children: [
+            Text(
+              "tabs.stats.analytics.wrapped.tileTitle".t(context, month),
+              style: ledgerItalic(context, fontSize: 22.0),
+            ),
+            Text(teaser, style: context.textTheme.bodySmall?.semi(context)),
+          ],
+        ),
+      );
+    }
+
     return Surface(
       builder: (context) => InkWell(
         borderRadius: .all(Radius.circular(16.0)),
@@ -71,7 +93,10 @@ class _WrappedTileState extends State<WrappedTile>
                   mainAxisSize: .min,
                   children: [
                     Text(
-                      "tabs.stats.analytics.wrapped.tileTitle".t(context, month),
+                      "tabs.stats.analytics.wrapped.tileTitle".t(
+                        context,
+                        month,
+                      ),
                       style: context.textTheme.titleSmall?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),

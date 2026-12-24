@@ -1,6 +1,8 @@
 import "package:flow/theme/theme.dart";
+import "package:flow/widgets/general/adaptive_layout.dart";
 import "package:flow/widgets/general/spinner.dart";
 import "package:flow/widgets/general/surface.dart";
+import "package:flow/widgets/home/ledger/ledger_text.dart";
 import "package:flutter/material.dart";
 import "package:material_symbols_icons_flow/symbols.dart";
 
@@ -10,6 +12,9 @@ import "package:material_symbols_icons_flow/symbols.dart";
 /// trailing chevron) and a [child] body. Tiles size to a fixed [height] so the
 /// bento grid stays predictable across content and locales; previews are
 /// expected to fit, not scroll.
+///
+/// On desktop it's an entry in the margin of the journal instead: a caption
+/// and the [child] above a hairline, as tall as its content.
 class BentoTile extends StatelessWidget {
   /// Short header text, e.g. "Net worth". Rendered uppercase next to [icon].
   final String label;
@@ -43,6 +48,8 @@ class BentoTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (context.isDesktopLayout) return _MarginEntry(tile: this);
+
     final Color resolvedAccent = accent ?? context.colorScheme.primary;
 
     return Surface(
@@ -92,6 +99,39 @@ class BentoTile extends StatelessWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Desktop rendition of a [BentoTile].
+class _MarginEntry extends StatelessWidget {
+  final BentoTile tile;
+
+  const _MarginEntry({required this.tile});
+
+  @override
+  Widget build(BuildContext context) {
+    final FlowSurfaces surfaces = Theme.of(context).extension<FlowSurfaces>()!;
+
+    return InkWell(
+      onTap: tile.onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 16.0),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: surfaces.border)),
+        ),
+        child: Column(
+          crossAxisAlignment: .stretch,
+          spacing: 8.0,
+          children: [
+            LedgerCaption(tile.label),
+            if (tile.busy)
+              const SizedBox(height: 48.0, child: Spinner.center())
+            else
+              tile.child,
+          ],
         ),
       ),
     );
